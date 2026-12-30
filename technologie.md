@@ -1,0 +1,152 @@
+# Technologies de cryptfile
+
+Ce document explique les technologies employées et leur rôle. Pour utiliser le
+programme, voir le [README](README.md).
+
+## Vue d'ensemble
+
+| Domaine | Choix |
+|---|---|
+| Langage | Rust, édition 2024 |
+| Chiffrement | XChaCha20-Poly1305, plus AES-256-GCM en mode paranoïaque |
+| Mot de passe vers clé | Argon2id |
+| Ligne de commande | `clap` |
+| Interface graphique | `eframe` / `egui` |
+
+Rust évite par conception une grande partie des erreurs mémoire, fréquentes dans
+les logiciels de sécurité écrits en C ou C++.
+
+## Du mot de passe au fichier chiffré
+
+```text
+mot de passe + sel ── Argon2id ──► clé maître
+                                      │
+keyfiles ──────────── SHA3-256 ──► XOR (si keyfiles)
+                                      │
+                               HKDF-SHA3-256
+                 ┌────────────────────┼────────────────────┐
+           clé XChaCha20           clé AES             clé BLAKE3
+                 │           (mode paranoïaque)            │
+                 └── chiffrement des blocs ──┘    authentification globale
+```
+
+Les sels et les nonces de départ sont tirés au hasard pour chaque fichier.
+Chiffrer deux fois le même fichier donne donc deux résultats différents.
+
+## Cryptographie
+
+| Technologie | Crate | Rôle |
+|---|---|---|
+| XChaCha20-Poly1305 | `chacha20poly1305` | Chiffre et authentifie chaque bloc de 1 Mio |
+| AES-256-GCM | `aes-gcm` | Première couche du mode paranoïaque |
+| XChaCha20 | `chacha20` | Enveloppe du mode `--deniable` |
+| Argon2id | `argon2` | Rend chaque essai de mot de passe coûteux |
+| HKDF-SHA3-256 | `hkdf`, `sha3` | Dérive une clé distincte par usage |
+| SHA3-256 | `sha3` | Hache les keyfiles |
+| BLAKE3 avec clé | `blake3` | Authentifie l'en-tête et tous les blocs |
+| Aléa du système | `rand` (`OsRng`) | Sels, nonces, mots de passe générés |
+
+### Pourquoi ces choix
+
+- **XChaCha20-Poly1305** : rapide sans matériel dédié. Son nonce de 24 octets
+  peut être tiré au hasard sans risque réaliste de collision.
+- **AES-256-GCM en plus** : si l'un des deux algorithmes était cassé, l'autre
+  protégerait encore le contenu.
+- **Argon2id** : gourmand en mémoire, ce qui freine les attaques par carte
+  graphique.
+- **Numéro de bloc authentifié** : empêche de déplacer des blocs. Le tag BLAKE3
+  final détecte en plus un fichier tronqué ou un en-tête modifié.
+
+### Réglages Argon2id
+
+| Mode | Mémoire | Passes | Parallélisme |
+|---|---|---|---|
+| Standard | 256 Mio | 4 | 4 |
+| Paranoïaque | 1 Gio | 8 | 8 |
+
+Les réglages lus dans un fichier sont bornés (4 Gio, 64 passes), pour limiter
+l'effet d'un fichier piégé.
+
+## Protection des secrets en mémoire
+
+| Crate | Rôle |
+|---|---|
+| `zeroize` | Efface les clés et mots de passe de la mémoire après usage |
+| `region` | Tente d'empêcher l'écriture des clés dans le fichier d'échange |
+| `subtle` | Compare les empreintes en temps constant |
+
+Ces protections sont partielles : l'interface graphique et le presse-papiers
+peuvent garder leurs propres copies du mot de passe.
+
+## Fichiers et données
+
+| Technologie | Crate | Rôle |
+|---|---|---|
+| Reed-Solomon | `reed-solomon` | Ajoute 8 octets par bloc de 128 et répare jusqu'à 4 octets abîmés |
+| gzip | `flate2` | Compression avant chiffrement |
+| tar | `tar` | Regroupe un dossier en un seul flux |
+| Parcours de dossiers | `walkdir` | Liste les fichiers à traiter |
+| Padmé | code interne | Arrondit la taille du fichier pour la masquer |
+
+À l'aller, l'archive tar passe directement en mémoire vers le chiffrement : elle
+n'est jamais écrite en clair sur le disque. Au déchiffrement, un fichier
+temporaire en clair est en revanche utilisé.
+
+## Interfaces et outils
+
+| Crate | Rôle |
+|---|---|
+| `clap` | Commandes, options et aide |
+| `rpassword` | Saisie masquée du mot de passe |
+| `indicatif` | Barres de progression |
+| `eframe` | Fenêtre et interface graphique |
+| `anyhow` | Messages d'erreur avec contexte |
+| `bitflags` | Options stockées dans l'en-tête |
+| `tempfile` | Fichiers jetables pour les tests |
+
+## Format de fichier
+
+Version 2, entiers en little-endian :
+
+```text
+En-tête   identifiant, version, options, commentaire, réglages Argon2id,
+          sels, nonces, hachages de vérification, somme de contrôle
+Blocs     [longueur][données chiffrées]   répété pour chaque Mio
+Tag       32 octets, BLAKE3 avec clé
+Padding   présent uniquement avec --pad
+```
+
+L'en-tête est toujours protégé par Reed-Solomon, les blocs seulement avec
+`--reed-solomon`. Avec `--deniable`, l'ensemble est chiffré une seconde fois et
+précédé d'un sel et d'un nonce, soit 56 octets.
+
+Le détail des champs est dans `src/format/header.rs`.
+
+## Organisation du code
+
+```text
+src/
+├── main.rs       ligne de commande
+├── bin/gui.rs    interface graphique
+├── crypto/       chiffrement, clés, keyfiles, enveloppe déniable
+├── format/       en-tête et Reed-Solomon
+├── pipeline/     chiffrement, déchiffrement, archivage des dossiers
+└── util/         progression et suppression de fichiers
+```
+
+## Contrôle qualité
+
+| Outil | Rôle |
+|---|---|
+| `cargo test` | Tests automatiques |
+| `cargo clippy` | Erreurs courantes et style |
+| `cargo audit` | Failles connues dans les dépendances |
+| `cargo deny` | Failles, sources et licences des dépendances |
+
+## Prévu : post-quantique
+
+Pas encore implémenté. Le chiffrement par mot de passe utilise des clés
+symétriques de 256 bits et résiste déjà aux attaques quantiques connues.
+
+L'objectif est d'ajouter un chiffrement par clé publique hybride, X25519 +
+ML-KEM-768, pour envoyer un fichier sans partager de mot de passe.
