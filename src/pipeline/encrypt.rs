@@ -46,7 +46,7 @@ use crate::crypto::{envelope, keyfile, kdf};
 use crate::format::ecc;
 use crate::format::header::{Flags, Header};
 use crate::pipeline::archive;
-use crate::pipeline::cleanup::CleanupGuard;
+use crate::pipeline::output::{self, PendingOutput};
 
 use chunks::encrypt_source;
 use padding::append_padding;
@@ -71,6 +71,7 @@ pub fn encrypt(
     config: &EncryptConfig,
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
+    output::ensure_distinct(input, output)?;
     let input_size = fs::metadata(input)
         .with_context(|| format!("Impossible d'accéder à : {}", input.display()))?
         .len();
@@ -99,13 +100,14 @@ pub fn encrypt_dir(
 ) -> Result<()> {
     let mut config = config.clone();
     config.flags |= Flags::ARCHIVE;
+    check_request(output, &config)?;
 
     let (pipe_reader, pipe_writer) = std::io::pipe().context("Création du pipe tar")?;
     let dir_owned = dir.to_path_buf();
     let tar_thread = std::thread::spawn(move || archive::dir_to_tar(&dir_owned, pipe_writer));
 
     let mut reader = BufReader::new(pipe_reader);
-    let enc_result = encrypt_stream(&mut reader, output, &config, progress);
+    let enc_result = encrypt_to_temp(&mut reader, output, &config, progress);
     // Fermer le côté lecture avant le join : si le chiffrement a échoué,
     // le thread tar reçoit un broken pipe au lieu de bloquer indéfiniment.
     drop(reader);
@@ -114,16 +116,11 @@ pub fn encrypt_dir(
         .join()
         .map_err(|_| anyhow::anyhow!("Panic du thread d'archivage tar"))?;
 
-    match (enc_result, tar_result) {
-        (Ok(()), Ok(())) => Ok(()),
-        (enc, tar) => {
-            // Une erreur tar peut laisser un output "valide" mais tronqué
-            // (EOF prématuré du pipe) : on le supprime dans tous les cas.
-            let _ = fs::remove_file(output);
-            tar.with_context(|| format!("Archivage tar de : {}", dir.display()))?;
-            enc
-        }
-    }
+    // L'échec du chiffrement prime : il provoque aussi un broken pipe côté tar.
+    let pending = enc_result?;
+    // Une erreur tar donne une archive tronquée : `pending` est alors supprimé.
+    tar_result.with_context(|| format!("Archivage tar de : {}", dir.display()))?;
+    pending.persist(output, config.overwrite)
 }
 
 /// Chiffre un flux arbitraire vers `output`.
@@ -136,12 +133,33 @@ pub fn encrypt_stream<R: Read>(
     config: &EncryptConfig,
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
-    // Padding et déni plausible sont incompatibles : le padding s'appuie sur
-    // un trailer en clair en fin de fichier, ce qui trahirait l'enveloppe
-    // censée être indiscernable d'octets aléatoires.
-    if config.deniable && config.flags.contains(Flags::PADDED) {
-        anyhow::bail!("--pad et --deniable sont incompatibles");
+    encrypt_to_temp(reader, output, config, progress)?.persist(output, config.overwrite)
+}
+
+/// Vérifie la demande avant tout calcul coûteux et toute écriture.
+fn check_request(output: &Path, config: &EncryptConfig) -> Result<()> {
+    anyhow::ensure!(!config.password.is_empty(), "Le mot de passe ne peut pas être vide");
+    config.kdf_params.validate().context("Paramètres KDF invalides")?;
+    if config.deniable {
+        // Le padding s'appuie sur un trailer en clair en fin de fichier, ce qui
+        // trahirait l'enveloppe censée ressembler à des octets aléatoires.
+        anyhow::ensure!(
+            !config.flags.contains(Flags::PADDED),
+            "--pad et --deniable sont incompatibles"
+        );
+        envelope::ensure_covers(&config.kdf_params)?;
     }
+    output::ensure_available(output, config.overwrite)
+}
+
+/// Chiffre vers un fichier temporaire complet et synchronisé, à valider ensuite.
+fn encrypt_to_temp<R: Read>(
+    reader: &mut R,
+    output: &Path,
+    config: &EncryptConfig,
+    progress: Option<&ProgressBar>,
+) -> Result<PendingOutput> {
+    check_request(output, config)?;
 
     // ── 1. Matériel aléatoire ────────────────────────────────────────────────
     let mut argon2_salt = [0u8; 32];
@@ -155,12 +173,12 @@ pub fn encrypt_stream<R: Read>(
     rng.fill_bytes(&mut aes_nonce);
 
     // ── 2. Dérivation de clé ─────────────────────────────────────────────────
-    config.kdf_params.validate().context("Paramètres KDF invalides")?;
     let mut master_key =
         kdf::derive_master_key(&config.password, &argon2_salt, &config.kdf_params)
             .context("Dérivation Argon2id échouée")?;
 
     // ── 3. Keyfiles ──────────────────────────────────────────────────────────
+    let mut keyfile_key = None;
     let keyfile_hash = if config.flags.contains(Flags::KEYFILE) && !config.keyfiles.is_empty() {
         let kf_key = if config.keyfile_ordered {
             keyfile::hash_keyfiles_ordered(&config.keyfiles)?
@@ -171,6 +189,7 @@ pub fn encrypt_stream<R: Read>(
         // l'en-tête n'offre aucun oracle hors-ligne sur les keyfiles.
         let verif = keyfile::keyfile_verification_hash(&master_key.0, &kf_key);
         keyfile::mix_into_master(&mut master_key.0, &kf_key);
+        keyfile_key = Some(kf_key);
         verif
     } else {
         [0u8; 32]
@@ -195,80 +214,50 @@ pub fn encrypt_stream<R: Read>(
         keyfile_hash,
     )?;
 
-    // ── 6. Écriture (enveloppe déniable optionnelle, compression streamée) ──
-    // Le guard supprime `output` si une erreur survient.
-    let guard = CleanupGuard::new(vec![output.to_path_buf()]);
+    // ── 6. Enveloppe déniable optionnelle, liée elle aussi aux keyfiles ──────
+    let envelope = if config.deniable {
+        Some(envelope::seal(&config.password, keyfile_key.as_ref())?)
+    } else {
+        None
+    };
 
-    let result = write_output(
-        reader,
-        output,
-        config,
-        &header,
-        &subkeys,
-        xchacha_nonce,
-        aes_nonce,
-        progress,
-    );
-
-    match result {
-        Ok(()) => {
-            guard.commit();
-            Ok(())
-        }
-        Err(e) => Err(e), // guard::drop() supprime output
-    }
+    // ── 7. Écriture (compression streamée) ───────────────────────────────────
+    // `pending` supprime le fichier temporaire si une erreur survient.
+    let (pending, file) = PendingOutput::create(output)?;
+    write_output(reader, file, envelope, config, &header, &subkeys, progress)?;
+    crate::util::fsync_path(pending.path()).context("fsync du fichier de sortie")?;
+    Ok(pending)
 }
 
-/// Crée le fichier de sortie, en l'enveloppant dans le flux XChaCha20 de
-/// déni plausible si demandé, puis lance le chiffrement.
+/// Écrit le flux chiffré dans `file`, à travers l'enveloppe déniable si demandée.
 fn write_output<R: Read>(
     reader: &mut R,
-    output: &Path,
+    mut file: File,
+    envelope: Option<envelope::Sealed>,
     config: &EncryptConfig,
     header: &Header,
     subkeys: &kdf::SubKeys,
-    xchacha_nonce: [u8; 24],
-    aes_nonce: [u8; 12],
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
-    let mut file =
-        File::create(output).with_context(|| format!("Création de : {}", output.display()))?;
-
-    if config.deniable {
+    if let Some(envelope::Sealed { prefix, cipher }) = envelope {
         // Sel + nonce bruts en tête : indiscernables d'octets aléatoires.
-        let mut salt = [0u8; envelope::SALT_LEN];
-        let mut env_nonce = [0u8; envelope::NONCE_LEN];
-        let mut rng = rand::rngs::OsRng;
-        rng.fill_bytes(&mut salt);
-        rng.fill_bytes(&mut env_nonce);
-        file.write_all(&salt).context("Écriture du sel d'enveloppe")?;
-        file.write_all(&env_nonce).context("Écriture du nonce d'enveloppe")?;
-
-        let cipher = envelope::envelope_cipher(&config.password, &salt, &env_nonce)?;
+        file.write_all(&prefix).context("Écriture du début d'enveloppe")?;
         let mut writer = BufWriter::new(envelope::CipherWriter::new(file, cipher));
-        encrypt_source(reader, &mut writer, config, header, subkeys, xchacha_nonce, aes_nonce, progress)?;
-        writer.flush().context("Flush du flux chiffré")?;
-        // fsync via le chemin (le File est enfoui dans CipherWriter).
-        drop(writer);
-        crate::util::fsync_path(output).context("fsync du fichier de sortie")?;
-        Ok(())
-    } else {
-        let mut writer = BufWriter::new(file);
-        encrypt_source(reader, &mut writer, config, header, subkeys, xchacha_nonce, aes_nonce, progress)?;
-        writer.flush().context("Flush du flux chiffré")?;
-        let mut file = writer
-            .into_inner()
-            .map_err(|e| anyhow::anyhow!("Récupération du fichier de sortie : {e}"))?;
-
-        // Padding de taille (Padmé) : octets aléatoires après le tag, suivis
-        // d'un trailer de 8 octets donnant la taille de la zone de padding.
-        if config.flags.contains(Flags::PADDED) {
-            append_padding(&mut file).context("Écriture du padding de taille")?;
-        }
-
-        file.sync_all().context("fsync du fichier de sortie")?; // F1 : durabilité
-        Ok(())
+        encrypt_source(reader, &mut writer, config, header, subkeys, progress)?;
+        return writer.flush().context("Flush du flux chiffré");
     }
+
+    let mut writer = BufWriter::new(&mut file);
+    encrypt_source(reader, &mut writer, config, header, subkeys, progress)?;
+    writer.flush().context("Flush du flux chiffré")?;
+    drop(writer);
+
+    // Padding de taille (Padmé) : octets aléatoires après le tag, suivis
+    // d'un trailer de 8 octets donnant la taille de la zone de padding.
+    if config.flags.contains(Flags::PADDED) {
+        append_padding(&mut file).context("Écriture du padding de taille")?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

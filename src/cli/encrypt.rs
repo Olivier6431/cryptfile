@@ -1,13 +1,12 @@
 //! Commande `encrypt`.
 
-use std::path::PathBuf;
-
 use anyhow::{Context, Result};
 use zeroize::Zeroizing;
 
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::encrypt::EncryptConfig;
+use cryptfile::pipeline::output::ensure_available;
 use cryptfile::util::progress;
 
 use super::args::EncryptArgs;
@@ -54,13 +53,16 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             .filter(|e| !e.path().to_string_lossy().ends_with(".crypt"))
             .collect();
 
+        // Tout vérifier d'abord, pour ne pas s'arrêter au milieu du dossier.
+        for entry in &files {
+            ensure_available(&default_encrypt_output(entry.path()), args.force)?;
+        }
+
         println!("{} fichier(s) à chiffrer…", files.len());
 
         for entry in &files {
             let path = entry.path();
-            let mut out = path.as_os_str().to_owned();
-            out.push(".crypt");
-            let output = PathBuf::from(out);
+            let output = default_encrypt_output(path);
 
             let config = EncryptConfig {
                 password: Zeroizing::new(password.as_bytes().to_vec()),
@@ -70,6 +72,7 @@ pub fn run(args: EncryptArgs) -> Result<()> {
                 kdf_params: kdf_params.clone(),
                 comment: args.comment.clone().unwrap_or_default(),
                 deniable: args.deniable,
+                overwrite: args.force,
             };
 
             let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -106,6 +109,7 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             kdf_params,
             comment: args.comment.unwrap_or_default(),
             deniable: args.deniable,
+            overwrite: args.force,
         };
 
         let label = args.input.file_name().unwrap_or_default().to_string_lossy();
@@ -127,6 +131,7 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             kdf_params,
             comment: args.comment.unwrap_or_default(),
             deniable: args.deniable,
+            overwrite: args.force,
         };
 
         let input_size = std::fs::metadata(&args.input)

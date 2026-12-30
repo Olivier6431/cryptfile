@@ -72,8 +72,7 @@ fn wrong_password_detected_fast() {
 
     let bad_cfg = DecryptConfig {
         password: Zeroizing::new(b"wrong_password".to_vec()),
-        keyfiles: vec![],
-        keyfile_ordered: false,
+        ..Default::default()
     };
     let err = decrypt(&enc, &dec, &bad_cfg, None).unwrap_err();
     assert!(err.to_string().contains("Mot de passe incorrect"));

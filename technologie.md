@@ -67,6 +67,15 @@ Chiffrer deux fois le même fichier donne donc deux résultats différents.
 Les réglages lus dans un fichier sont bornés (4 Gio, 64 passes), pour limiter
 l'effet d'un fichier piégé.
 
+### Enveloppe `--deniable`
+
+Sa clé dépend du mot de passe et des keyfiles, toujours avec les réglages
+paranoïaques : aucun réglage ne peut être écrit en clair dans le fichier. Tester
+un mot de passe sur l'enveloppe coûte ainsi au moins autant que sur le contenu.
+
+L'ancienne enveloppe (mot de passe seul, réglages standard) n'est plus produite,
+mais elle est essayée automatiquement au déchiffrement.
+
 ## Protection des secrets en mémoire
 
 | Crate | Rôle |
@@ -91,6 +100,10 @@ peuvent garder leurs propres copies du mot de passe.
 À l'aller, l'archive tar passe directement en mémoire vers le chiffrement : elle
 n'est jamais écrite en clair sur le disque. Au déchiffrement, un fichier
 temporaire en clair est en revanche utilisé.
+
+Les sorties sont écrites sous un nom temporaire, puis renommées une fois
+complètes : un échec ne détruit pas le fichier précédent. Un dossier déchiffré
+est en revanche extrait directement à son emplacement.
 
 ## Interfaces et outils
 
@@ -126,13 +139,17 @@ Le détail des champs est dans `src/format/header.rs`.
 
 ```text
 src/
-├── main.rs       ligne de commande
+├── main.rs       point d'entrée de la ligne de commande
+├── cli/          options et commandes
 ├── bin/gui.rs    interface graphique
 ├── crypto/       chiffrement, clés, keyfiles, enveloppe déniable
 ├── format/       en-tête et Reed-Solomon
-├── pipeline/     chiffrement, déchiffrement, archivage des dossiers
+├── pipeline/     chiffrement, déchiffrement, archivage, fichiers de sortie
 └── util/         progression et suppression de fichiers
 ```
+
+`tests/fixtures/` contient des fichiers créés par d'anciennes versions, pour
+vérifier qu'ils restent lisibles. Il ne faut pas les régénérer.
 
 ## Contrôle qualité
 

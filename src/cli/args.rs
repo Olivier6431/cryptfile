@@ -81,6 +81,10 @@ pub struct EncryptArgs {
     #[arg(long)]
     pub deniable: bool,
 
+    /// Remplacer la sortie si elle existe déjà
+    #[arg(long, short = 'f')]
+    pub force: bool,
+
     /// Supprimer le fichier source après chiffrement réussi
     #[arg(long, short = 's')]
     pub shred: bool,
@@ -115,6 +119,10 @@ pub struct DecryptArgs {
     /// L'ordre des keyfiles était significatif
     #[arg(long)]
     pub keyfile_ordered: bool,
+
+    /// Remplacer la sortie si elle existe déjà
+    #[arg(long, short = 'f')]
+    pub force: bool,
 
     /// Supprimer le fichier chiffré après déchiffrement réussi
     #[arg(long, short = 's')]

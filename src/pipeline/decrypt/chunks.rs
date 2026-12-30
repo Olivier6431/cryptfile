@@ -2,7 +2,6 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
-use std::path::Path;
 
 use anyhow::{Context, Result};
 use indicatif::ProgressBar;
@@ -14,15 +13,13 @@ use crate::format::header::{Flags, Header};
 
 pub(super) fn decrypt_chunks<R: Read>(
     reader: &mut R,
-    output: &Path,
+    output: File,
     chunks_total_bytes: u64,
     header: &Header,
     subkeys: &kdf::SubKeys,
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
-    let mut writer = BufWriter::new(
-        File::create(output).with_context(|| format!("Création temp : {}", output.display()))?,
-    );
+    let mut writer = BufWriter::new(output);
 
     // MAC global : doit correspondre au tag de 32 bytes en fin de fichier.
     // Couvre l'en-tête complet (la re-sérialisation est canonique, donc

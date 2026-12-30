@@ -48,7 +48,7 @@ bitflags = "2"
 flate2 = "1"
 
 # Archivage dossiers
-tar = "0.4"
+tar = "0.4.45" # antérieures : RUSTSEC-2026-0067 et 0068
 walkdir = "2"
 
 [[bin]]

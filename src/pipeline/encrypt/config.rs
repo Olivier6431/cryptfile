@@ -22,6 +22,8 @@ pub struct EncryptConfig {
     /// Déni plausible : enveloppe le fichier entier (en-tête compris) dans un
     /// flux XChaCha20 → sortie indiscernable d'octets aléatoires.
     pub deniable: bool,
+    /// Remplace une sortie existante au lieu de la refuser.
+    pub overwrite: bool,
 }
 
 impl Default for EncryptConfig {
@@ -34,6 +36,7 @@ impl Default for EncryptConfig {
             kdf_params: KdfParams::standard(),
             comment: String::new(),
             deniable: false,
+            overwrite: false,
         }
     }
 }

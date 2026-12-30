@@ -9,11 +9,13 @@ use zeroize::Zeroizing;
 pub fn read_password_confirm(flag: Option<&str>) -> Result<Zeroizing<String>> {
     if let Some(p) = flag {
         warn_password_flag();
+        anyhow::ensure!(!p.is_empty(), "Le mot de passe ne peut pas être vide.");
         return Ok(Zeroizing::new(p.to_string()));
     }
     let p1 = Zeroizing::new(
         rpassword::prompt_password("Mot de passe : ").context("Saisie du mot de passe")?,
     );
+    anyhow::ensure!(!p1.is_empty(), "Le mot de passe ne peut pas être vide.");
     let p2 = Zeroizing::new(
         rpassword::prompt_password("Confirmer    : ").context("Saisie de la confirmation")?,
     );

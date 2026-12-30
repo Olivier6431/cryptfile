@@ -1,11 +1,10 @@
 //! Commande `decrypt`.
 
-use std::path::PathBuf;
-
 use anyhow::{Context, Result};
 use zeroize::Zeroizing;
 
 use cryptfile::pipeline::decrypt::DecryptConfig;
+use cryptfile::pipeline::output::ensure_available;
 use cryptfile::util::progress;
 
 use super::args::DecryptArgs;
@@ -25,17 +24,22 @@ pub fn run(args: DecryptArgs) -> Result<()> {
             .filter(|e| e.path().to_string_lossy().ends_with(".crypt"))
             .collect();
 
+        // Tout vérifier d'abord, pour ne pas s'arrêter au milieu du dossier.
+        for entry in &files {
+            ensure_available(&default_decrypt_output(entry.path()), args.force)?;
+        }
+
         println!("{} fichier(s) à déchiffrer…", files.len());
 
         for entry in &files {
             let path = entry.path();
-            let name = path.as_os_str().to_string_lossy();
-            let output = PathBuf::from(name.strip_suffix(".crypt").unwrap().to_string());
+            let output = default_decrypt_output(path);
 
             let config = DecryptConfig {
                 password: Zeroizing::new(password.as_bytes().to_vec()),
                 keyfiles: args.keyfiles.clone(),
                 keyfile_ordered: args.keyfile_ordered,
+                overwrite: args.force,
             };
 
             let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -60,6 +64,7 @@ pub fn run(args: DecryptArgs) -> Result<()> {
             password: Zeroizing::new(password.as_bytes().to_vec()),
             keyfiles: args.keyfiles,
             keyfile_ordered: args.keyfile_ordered,
+            overwrite: args.force,
         };
 
         let input_size = std::fs::metadata(&args.input)

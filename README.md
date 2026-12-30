@@ -36,7 +36,7 @@ Il s'utilise en ligne de commande (`cryptfile`) ou avec une interface graphique
 
 ## Installation
 
-Prérequis : [Rust](https://rustup.rs) 1.87 ou plus récent.
+Prérequis : [Rust](https://rustup.rs) 1.89 ou plus récent.
 
 ```sh
 cargo build --release
@@ -63,8 +63,7 @@ Le mot de passe est demandé sans être affiché.
 > ⚠️ **Mot de passe ou keyfile perdu = données perdues.** Il n'existe aucun
 > moyen de récupération.
 >
-> ⚠️ **Un fichier de sortie existant est écrasé sans avertissement.** N'utilisez
-> jamais le même chemin en entrée et en sortie : le contenu serait détruit.
+> Un fichier de sortie existant n'est jamais remplacé, sauf avec `--force`.
 
 ## Ligne de commande
 
@@ -87,6 +86,7 @@ Sans `SORTIE`, le résultat est `<ENTRÉE>.crypt`.
 | `--deniable` | Sortie semblable à des octets aléatoires |
 | `--comment <TEXTE>` | Ajoute un commentaire, **lisible par tous** hors mode `--deniable` |
 | `--per-file` | Dossier : chiffre chaque fichier séparément |
+| `-f`, `--force` | Remplace la sortie si elle existe déjà |
 | `-s`, `--shred` | Supprime la source après un chiffrement réussi |
 | `--argon2-memory <KIO>` | Mémoire Argon2id, en Kio |
 | `--argon2-iter <N>` | Nombre de passes Argon2id |
@@ -120,6 +120,7 @@ son extension est remplacée par `.dec`.
 | Option | Effet |
 |---|---|
 | `-k`, `--keyfile <FILE>` | Keyfile utilisé au chiffrement (répétable) |
+| `-f`, `--force` | Remplace la sortie si elle existe déjà |
 | `-s`, `--shred` | Supprime le fichier chiffré après un déchiffrement réussi |
 | `-p`, `--password <MDP>` | Déconseillé, comme pour `encrypt` |
 
@@ -162,6 +163,7 @@ Différences avec la ligne de commande :
 - Un dossier est chiffré **fichier par fichier** : les noms et l'arborescence
   restent visibles.
 - Les keyfiles, `--pad`, `--deniable` et les commentaires ne sont pas proposés.
+- Une sortie existante est toujours refusée : déplacez-la d'abord.
 - « Supprimer définitivement » agit **sans confirmation**.
 
 ## Sécurité
@@ -191,20 +193,20 @@ Les algorithmes, leurs réglages et le format de fichier sont décrits dans
 
 ## Limites connues
 
-- **Écrasement silencieux** : un fichier de sortie existant est remplacé. Avec
-  un chemin identique en entrée et en sortie, les données sont perdues.
-- **`--deniable` affaiblit les autres protections** : l'enveloppe externe dépend
-  du mot de passe seul, avec Argon2id standard. Un attaquant peut donc tester des
-  mots de passe sans le keyfile et sans le coût du mode paranoïaque.
+- **Anciens fichiers `--deniable`** : ceux créés avant la correction de
+  l'enveloppe s'ouvrent toujours, mais un attaquant peut y tester des mots de passe
+  sans le keyfile et à moindre coût. Déchiffrez-les puis chiffrez-les à nouveau.
+- **`--deniable` est lent** : il utilise toujours 1 Gio de mémoire, et
+  `--argon2-memory` et `--argon2-iter` ne peuvent pas dépasser le mode paranoïaque.
 - **`--deniable` est fragile** : si les 56 premiers octets sont abîmés, le fichier
   est irrécupérable.
 - **Suppression non garantie sur SSD** : le disque peut conserver d'anciennes
   copies des données, y compris avec `shred --crypto`. Seul le chiffrement du
   disque protège vraiment.
 - **Fichier temporaire en clair** : le déchiffrement écrit un fichier
-  `.decrypt.tmp` à côté de la sortie. Pour les dossiers et les fichiers
-  compressés, il est ensuite supprimé sans être écrasé.
-- **Mot de passe vide accepté** en ligne de commande.
+  `.cryptfile-….tmp` à côté de la sortie. Pour les dossiers et les fichiers
+  compressés, il est ensuite supprimé sans être écrasé. Il peut aussi rester après
+  un arrêt brutal du programme : supprimez-le alors vous-même.
 
 ## Développement
 

@@ -15,14 +15,14 @@
 //!
 //! ## Choix de conception
 //!
-//! - La clé d'enveloppe est dérivée par Argon2id avec les paramètres
-//!   **standard fixes** ([`KdfParams::standard`]) : aucune métadonnée ne peut
-//!   être stockée en clair, les paramètres font donc partie du protocole.
-//!   Conséquence assumée : même si le fichier *intérieur* est en mode
-//!   paranoïaque (Argon2id 1 Gio / 8 passes), la couche d'enveloppe reste aux
-//!   paramètres standard. Ce n'est pas une faiblesse : l'enveloppe protège la
-//!   *dissimulation* (indistinguabilité), pas le secret — celui-ci repose
-//!   entièrement sur le chiffrement intérieur, paranoïaque le cas échéant.
+//! - La clé d'enveloppe dépend du mot de passe **et des keyfiles**, avec les
+//!   paramètres Argon2id **paranoïaques fixes** : rien ne peut être stocké en
+//!   clair, ils font donc partie du protocole. L'enveloppe permet de tester un
+//!   mot de passe (le magic apparaît) : elle doit coûter au moins autant que
+//!   le fichier intérieur, sinon elle servirait de raccourci à un attaquant.
+//!   [`ensure_covers`] refuse donc des réglages intérieurs plus coûteux.
+//! - L'ancienne enveloppe (mot de passe seul, paramètres standard) n'est plus
+//!   produite, mais reste lisible.
 //! - L'enveloppe n'est **pas authentifiée** : inutile, le fichier intérieur
 //!   l'est intégralement (MAC keyed sur l'en-tête + AEAD par chunk + MAC
 //!   global). Toute altération de l'enveloppe est détectée à l'intérieur.
@@ -43,8 +43,14 @@ use std::io::{Read, Write};
 use anyhow::Result;
 use chacha20::XChaCha20;
 use chacha20::cipher::{KeyIvInit, StreamCipher};
+use hkdf::Hkdf;
+use rand::RngCore;
+use sha3::Sha3_256;
+use zeroize::Zeroizing;
 
-use crate::crypto::kdf::{self, KdfParams};
+use crate::crypto::kdf::{self, KdfParams, MasterKey};
+use crate::crypto::keyfile::KeyfileKey;
+use crate::crypto::secret::Secret;
 
 /// Taille du sel Argon2id de l'enveloppe.
 pub const SALT_LEN: usize = 32;
@@ -53,18 +59,105 @@ pub const NONCE_LEN: usize = 24;
 /// Surcoût total de l'enveloppe en tête de fichier.
 pub const OVERHEAD: u64 = (SALT_LEN + NONCE_LEN) as u64;
 
-/// Construit le cipher XChaCha20 de l'enveloppe depuis le mot de passe.
+/// Étiquette de séparation de domaine de la clé d'enveloppe.
+const KEY_LABEL: &[u8] = b"cryptfile-v2-deniable-envelope";
+
+/// Paramètres Argon2id de l'enveloppe. Les tests unitaires les allègent ; les
+/// tests de `tests/compat.rs` utilisent les vrais.
+fn envelope_params() -> KdfParams {
+    if cfg!(test) {
+        KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 }
+    } else {
+        KdfParams::paranoid()
+    }
+}
+
+/// Refuse un fichier intérieur dont la dérivation coûte plus que l'enveloppe.
+pub fn ensure_covers(inner: &KdfParams) -> Result<()> {
+    let max = KdfParams::paranoid();
+    let cost = |p: &KdfParams| u64::from(p.memory_kib) * u64::from(p.iterations);
+    anyhow::ensure!(
+        inner.memory_kib <= max.memory_kib && cost(inner) <= cost(&max),
+        "Avec --deniable, Argon2id est limité à {} Kio et {} passes",
+        max.memory_kib,
+        max.iterations
+    );
+    Ok(())
+}
+
+/// Début d'enveloppe à écrire tel quel, et cipher à appliquer à la suite.
+pub struct Sealed {
+    pub prefix: [u8; OVERHEAD as usize],
+    pub cipher: XChaCha20,
+}
+
+/// Prépare une nouvelle enveloppe, avec un sel et un nonce aléatoires.
+pub fn seal(password: &[u8], keyfile_key: Option<&KeyfileKey>) -> Result<Sealed> {
+    let mut salt = [0u8; SALT_LEN];
+    let mut nonce = [0u8; NONCE_LEN];
+    rand::rngs::OsRng.fill_bytes(&mut salt);
+    rand::rngs::OsRng.fill_bytes(&mut nonce);
+
+    let master = kdf::derive_master_key(password, &salt, &envelope_params())?;
+    let key = envelope_key(&master, &salt, keyfile_key)?;
+
+    let mut prefix = [0u8; OVERHEAD as usize];
+    prefix[..SALT_LEN].copy_from_slice(&salt);
+    prefix[SALT_LEN..].copy_from_slice(&nonce);
+    Ok(Sealed { prefix, cipher: new_cipher(&key, &nonce) })
+}
+
+/// Cherche le cipher qui ouvre l'enveloppe, format actuel puis ancien.
 ///
-/// Paramètres Argon2id fixes (standard) : ils ne peuvent pas être stockés,
-/// le fichier ne devant contenir aucune métadonnée lisible.
-pub fn envelope_cipher(
+/// `keyfile_keys` liste les combinaisons à essayer (l'ordre des keyfiles n'est
+/// pas connu à ce stade). `is_header` reconnaît le premier bloc déchiffré.
+pub fn open(
     password: &[u8],
     salt: &[u8; SALT_LEN],
     nonce: &[u8; NONCE_LEN],
-) -> Result<XChaCha20> {
-    // MasterKey réside en mémoire verrouillée et est zéroïsée en sortant.
-    let key = kdf::derive_master_key(password, salt, &KdfParams::standard())?;
-    Ok(XChaCha20::new((&*key.0).into(), nonce.into()))
+    keyfile_keys: &[Option<KeyfileKey>],
+    first_block: &[u8],
+    is_header: impl Fn(&[u8]) -> bool,
+) -> Result<Option<XChaCha20>> {
+    let opens = |key: &Secret<32>| {
+        let mut block = first_block.to_vec();
+        new_cipher(key, nonce).apply_keystream(&mut block);
+        is_header(&block)
+    };
+
+    let master = kdf::derive_master_key(password, salt, &envelope_params())?;
+    for keyfile_key in keyfile_keys {
+        let key = envelope_key(&master, salt, keyfile_key.as_ref())?;
+        if opens(&key) {
+            return Ok(Some(new_cipher(&key, nonce)));
+        }
+    }
+
+    // Ancien format : la clé d'enveloppe est directement la clé maître.
+    let legacy = kdf::derive_master_key(password, salt, &KdfParams::standard())?;
+    Ok(opens(&legacy.0).then(|| new_cipher(&legacy.0, nonce)))
+}
+
+/// Combine mot de passe étiré et keyfiles en une clé d'enveloppe (HKDF).
+fn envelope_key(
+    master: &MasterKey,
+    salt: &[u8; SALT_LEN],
+    keyfile_key: Option<&KeyfileKey>,
+) -> Result<Secret<32>> {
+    let mut ikm = Zeroizing::new(Vec::with_capacity(64));
+    ikm.extend_from_slice(&master.0[..]);
+    if let Some(k) = keyfile_key {
+        ikm.extend_from_slice(&k.0[..]);
+    }
+    let mut key = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha3_256>::new(Some(salt), &ikm)
+        .expand(KEY_LABEL, &mut key[..])
+        .map_err(|_| anyhow::anyhow!("HKDF expand échoué"))?;
+    Ok(Secret::from_slice(&key[..]))
+}
+
+fn new_cipher(key: &Secret<32>, nonce: &[u8; NONCE_LEN]) -> XChaCha20 {
+    XChaCha20::new((&**key).into(), nonce.into())
 }
 
 // ─── Adaptateurs de flux ──────────────────────────────────────────────────────

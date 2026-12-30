@@ -1,4 +1,7 @@
 mod corruption;
+mod protection;
+
+use std::fs;
 
 use super::*;
 use crate::pipeline::encrypt::{EncryptConfig, encrypt};
@@ -22,8 +25,7 @@ fn enc_cfg(flags: Flags) -> EncryptConfig {
 fn dec_cfg() -> DecryptConfig {
     DecryptConfig {
         password: Zeroizing::new(PASSWORD.to_vec()),
-        keyfiles: vec![],
-        keyfile_ordered: false,
+        ..Default::default()
     }
 }
 
@@ -225,8 +227,7 @@ fn deniable_wrong_password_rejected() {
 
     let bad_cfg = DecryptConfig {
         password: Zeroizing::new(b"mauvais_mot_de_passe".to_vec()),
-        keyfiles: vec![],
-        keyfile_ordered: false,
+        ..Default::default()
     };
     assert!(decrypt(&enc, &dec, &bad_cfg, None).is_err());
     assert!(!dec.exists());

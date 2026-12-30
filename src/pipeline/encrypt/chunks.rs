@@ -19,18 +19,16 @@ pub(super) fn encrypt_source<R: Read, W: Write>(
     config: &EncryptConfig,
     header: &Header,
     subkeys: &kdf::SubKeys,
-    xchacha_nonce: [u8; 24],
-    aes_nonce: [u8; 12],
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
     let progress_reader = ProgressReader::new(&mut *reader, progress.cloned());
 
     if config.flags.contains(Flags::COMPRESSED) {
         let mut compressed = flate2::read::GzEncoder::new(progress_reader, GZIP_LEVEL);
-        encrypt_inner(&mut compressed, writer, header, subkeys, xchacha_nonce, aes_nonce)
+        encrypt_inner(&mut compressed, writer, header, subkeys)
     } else {
         let mut progress_reader = progress_reader;
-        encrypt_inner(&mut progress_reader, writer, header, subkeys, xchacha_nonce, aes_nonce)
+        encrypt_inner(&mut progress_reader, writer, header, subkeys)
     }
 }
 
@@ -41,9 +39,10 @@ fn encrypt_inner(
     writer: &mut impl Write,
     header: &Header,
     subkeys: &kdf::SubKeys,
-    mut xchacha_nonce: [u8; 24],
-    mut aes_nonce: [u8; 12],
 ) -> Result<()> {
+    let mut xchacha_nonce = header.xchacha_nonce;
+    let mut aes_nonce = header.aes_nonce;
+
     // En-tête : RS-encodé sur le disque, mais le MAC couvre les bytes *bruts*
     // (une réparation RS au déchiffrement ne doit pas invalider le MAC).
     let header_bytes = header.to_bytes()?;

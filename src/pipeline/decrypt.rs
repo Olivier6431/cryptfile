@@ -12,8 +12,9 @@
 //!    toute altération est détectée immédiatement, sans écrire de données corrompues.
 
 mod chunks;
+mod deniable;
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -22,19 +23,23 @@ use indicatif::ProgressBar;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::crypto::{envelope, keyfile, kdf};
+use crate::crypto::{keyfile, kdf};
 use crate::format::header::{Flags, Header, MAGIC};
 use crate::pipeline::archive;
+use crate::pipeline::output::{self, PendingOutput};
 
 use chunks::decrypt_chunks;
 
 // ─── Config publique ─────────────────────────────────────────────────────────
 
+#[derive(Default)]
 pub struct DecryptConfig {
     /// Mot de passe, zéroïsé automatiquement à la libération.
     pub password: Zeroizing<Vec<u8>>,
     pub keyfiles: Vec<PathBuf>,
     pub keyfile_ordered: bool,
+    /// Remplace une sortie existante au lieu de la refuser.
+    pub overwrite: bool,
 }
 
 // ─── Point d'entrée public ────────────────────────────────────────────────────
@@ -45,7 +50,7 @@ pub struct DecryptConfig {
 /// normal ; sinon, tentative d'ouverture comme enveloppe déniable
 /// (sel + nonce bruts puis flux XChaCha20, voir `crypto::envelope`).
 ///
-/// Écrit le résultat dans un fichier temporaire `<output>.decrypt.tmp`,
+/// Écrit le résultat dans un fichier temporaire voisin de `output`,
 /// vérifie le MAC global, puis déplace/décompresse/extrait vers `output`.
 /// En cas d'erreur, le fichier temporaire est supprimé automatiquement.
 pub fn decrypt(
@@ -54,6 +59,7 @@ pub fn decrypt(
     config: &DecryptConfig,
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
+    output::ensure_distinct(input, output)?;
     let input_file = File::open(input)
         .with_context(|| format!("Impossible d'ouvrir : {}", input.display()))?;
     let input_size = input_file
@@ -98,33 +104,9 @@ pub fn decrypt(
     } else {
         // Pas de magic : peut-être une enveloppe déniable (indiscernable
         // d'octets aléatoires). On dérive la clé d'enveloppe et on tente.
-        anyhow::ensure!(
-            input_size > envelope::OVERHEAD,
-            "Pas un fichier cryptfile (magic absent) et trop court pour une enveloppe déniable"
-        );
-        let mut salt = [0u8; envelope::SALT_LEN];
-        let mut env_nonce = [0u8; envelope::NONCE_LEN];
-        {
-            let mut head = prefix.as_slice().chain(&mut reader);
-            head.read_exact(&mut salt).context("Lecture du sel d'enveloppe")?;
-        }
-        reader
-            .read_exact(&mut env_nonce)
-            .context("Lecture du nonce d'enveloppe")?;
-
-        let cipher = envelope::envelope_cipher(&config.password, &salt, &env_nonce)?;
-        let mut dec_reader = envelope::CipherReader::new(reader, cipher);
-        decrypt_stream(
-            &mut dec_reader,
-            input_size - envelope::OVERHEAD,
-            output,
-            config,
-            progress,
-        )
-        .context(
-            "Ni un fichier cryptfile en clair, ni une enveloppe déniable \
-             déchiffrable avec ce mot de passe",
-        )
+        let mut source = prefix.as_slice().chain(reader);
+        let (mut inner, inner_size) = deniable::open(&mut source, input_size, config)?;
+        decrypt_stream(&mut inner, inner_size, output, config, progress)
     }
 }
 
@@ -145,6 +127,13 @@ fn decrypt_stream<R: Read>(
             "Fichier trop petit pour contenir des données chiffrées ({} bytes)",
             total_size
         );
+    }
+
+    // Refuser une sortie existante avant la dérivation de clé, coûteuse.
+    if header.flags.contains(Flags::ARCHIVE) {
+        output::ensure_dir_available(output, config.overwrite)?;
+    } else {
+        output::ensure_available(output, config.overwrite)?;
     }
 
     // ── 2. Dérivation de clé ─────────────────────────────────────────────────
@@ -189,60 +178,45 @@ fn decrypt_stream<R: Read>(
     master_key.0.zeroize();
 
     // ── 6. Déchiffrement dans un fichier temporaire ──────────────────────────
-    let temp_path = temp_output_path(output);
-    let temp_guard = TempGuard::new(temp_path.clone());
+    let (temp, temp_file) = PendingOutput::create(output)?;
 
     let chunks_len = total_size - header_size - 32; // bytes total de la section chunks
-    decrypt_chunks(reader, &temp_path, chunks_len, &header, &subkeys, progress)
+    decrypt_chunks(reader, temp_file, chunks_len, &header, &subkeys, progress)
         .context("Déchiffrement échoué")?;
 
     // ── 7. Extraction / décompression / déplacement vers la destination ──────
+    // Le MAC a déjà été vérifié. `temp` est supprimé en fin de fonction s'il
+    // n'est pas devenu le fichier de sortie.
     if header.flags.contains(Flags::ARCHIVE) {
-        // Le plaintext est une archive tar d'un dossier : `output` est le
-        // dossier d'extraction (créé si absent). Le MAC a déjà été vérifié.
-        let tar_file = File::open(&temp_path).context("Réouverture de l'archive déchiffrée")?;
+        // Le plaintext est une archive tar : `output` est le dossier d'extraction.
+        let tar_file = File::open(temp.path()).context("Réouverture de l'archive déchiffrée")?;
         if header.flags.contains(Flags::COMPRESSED) {
-            archive::untar(flate2::read::GzDecoder::new(BufReader::new(tar_file)), output)?;
+            archive::untar(flate2::read::GzDecoder::new(BufReader::new(tar_file)), output)
         } else {
-            archive::untar(BufReader::new(tar_file), output)?;
+            archive::untar(BufReader::new(tar_file), output)
         }
-        let _ = fs::remove_file(&temp_path);
     } else if header.flags.contains(Flags::COMPRESSED) {
-        decompress_file(&temp_path, output).context("Décompression gzip échouée")?;
-        let _ = fs::remove_file(&temp_path);
+        let (plain, plain_file) = PendingOutput::create(output)?;
+        decompress(temp.path(), plain_file).context("Décompression gzip échouée")?;
+        plain.persist(output, config.overwrite)
     } else {
-        move_file(&temp_path, output)
-            .with_context(|| format!("Impossible de déplacer vers : {}", output.display()))?;
-        // F1 : durabilité du fichier déchiffré (l'extraction dossier crée de
-        // multiples fichiers — non couverte ici).
-        crate::util::fsync_path(output).context("fsync du fichier déchiffré")?;
+        crate::util::fsync_path(temp.path()).context("fsync du fichier déchiffré")?;
+        temp.persist(output, config.overwrite)
     }
-
-    temp_guard.commit();
-    Ok(())
 }
 
 // ─── Décompression ───────────────────────────────────────────────────────────
 
-fn decompress_file(input: &Path, output: &Path) -> Result<()> {
+fn decompress(input: &Path, out_file: File) -> Result<()> {
     let in_file = File::open(input).with_context(|| format!("{}", input.display()))?;
-    let out_file = File::create(output).with_context(|| format!("{}", output.display()))?;
     let mut decoder = flate2::read::GzDecoder::new(in_file);
     let mut writer = BufWriter::new(out_file);
     std::io::copy(&mut decoder, &mut writer)?;
     writer.flush()?;
-    Ok(())
+    writer.get_ref().sync_all().context("fsync du fichier décompressé")
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-/// Déplace `from` vers `to` (fallback copie+suppression pour les montages croisés).
-fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::rename(from, to).or_else(|_| {
-        fs::copy(from, to)?;
-        fs::remove_file(from)
-    })
-}
 
 /// Comparaison en temps constant pour éviter les timing attacks sur les hashes.
 ///
@@ -250,37 +224,6 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 /// même après optimisation du compilateur (contrairement à un `fold` maison).
 fn constant_eq(a: &[u8], b: &[u8]) -> bool {
     a.ct_eq(b).into()
-}
-
-fn temp_output_path(output: &Path) -> PathBuf {
-    output.with_extension(format!(
-        "{}.decrypt.tmp",
-        output.extension().and_then(|e| e.to_str()).unwrap_or("")
-    ))
-}
-
-// ─── Guard de nettoyage ───────────────────────────────────────────────────────
-
-struct TempGuard {
-    path: PathBuf,
-    committed: bool,
-}
-
-impl TempGuard {
-    fn new(path: PathBuf) -> Self {
-        Self { path, committed: false }
-    }
-    fn commit(mut self) {
-        self.committed = true;
-    }
-}
-
-impl Drop for TempGuard {
-    fn drop(&mut self) {
-        if !self.committed {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
 }
 
 #[cfg(test)]

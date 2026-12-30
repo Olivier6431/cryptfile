@@ -627,8 +627,7 @@ fn do_decrypt(
 
             let config = DecryptConfig {
                 password: Zeroizing::new(password.as_bytes().to_vec()),
-                keyfiles: vec![],
-                keyfile_ordered: false,
+                ..Default::default()
             };
             let file_pb = ProgressBar::hidden();
             cryptfile::pipeline::decrypt::decrypt(fp, &output, &config, Some(&file_pb))?;
@@ -651,8 +650,7 @@ fn do_decrypt(
 
         let config = DecryptConfig {
             password: Zeroizing::new(password.as_bytes().to_vec()),
-            keyfiles: vec![],
-            keyfile_ordered: false,
+            ..Default::default()
         };
         cryptfile::pipeline::decrypt::decrypt(path, &output, &config, Some(pb))?;
         if shred_after { secure_delete(path)?; }
