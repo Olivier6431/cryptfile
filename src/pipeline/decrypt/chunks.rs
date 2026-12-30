@@ -41,7 +41,9 @@ pub(super) fn decrypt_chunks<R: Read>(
         // jusqu'à 4 bytes corrompus. Sans RS : 4 bytes bruts.
         let len_buf: [u8; 4] = if rs_enabled {
             let mut enc_len = [0u8; crate::pipeline::encrypt::CT_LEN_RS_BYTES];
-            reader.read_exact(&mut enc_len).context("Lecture ct_len (RS)")?;
+            reader
+                .read_exact(&mut enc_len)
+                .context("Lecture ct_len (RS)")?;
             bytes_consumed += enc_len.len() as u64;
             let (decoded, repaired) = ecc::decode_short(&enc_len)
                 .with_context(|| format!("ct_len irrécupérable (chunk {chunk_index})"))?;
@@ -62,8 +64,7 @@ pub(super) fn decrypt_chunks<R: Read>(
         // Borne stricte : un chunk légitime ne dépasse jamais CHUNK_SIZE plus
         // deux tags AEAD (cascade paranoïaque). Protège contre une allocation
         // géante sur fichier forgé, avant toute vérification du MAC.
-        const MAX_CT_LEN: usize =
-            crate::pipeline::encrypt::CHUNK_SIZE + 2 * cipher::AEAD_TAG_SIZE;
+        const MAX_CT_LEN: usize = crate::pipeline::encrypt::CHUNK_SIZE + 2 * cipher::AEAD_TAG_SIZE;
         anyhow::ensure!(
             ct_len <= MAX_CT_LEN,
             "Chunk invalide (ct_len = {ct_len} bytes, max {MAX_CT_LEN}) : fichier corrompu ou forgé"
@@ -77,7 +78,9 @@ pub(super) fn decrypt_chunks<R: Read>(
             ct_len
         };
         let mut data = vec![0u8; data_len];
-        reader.read_exact(&mut data).context("Lecture chunk encodé")?;
+        reader
+            .read_exact(&mut data)
+            .context("Lecture chunk encodé")?;
         bytes_consumed += data_len as u64;
 
         // ── Décodage Reed-Solomon (avec réparation) ─────────────────────────
@@ -147,13 +150,13 @@ pub(super) fn decrypt_chunks<R: Read>(
 
     // ── Vérification du MAC global ───────────────────────────────────────────
     let mut stored_tag = [0u8; 32];
-    reader.read_exact(&mut stored_tag).context("Lecture du tag d'authentification")?;
+    reader
+        .read_exact(&mut stored_tag)
+        .context("Lecture du tag d'authentification")?;
 
     let computed_tag = mac_hasher.finalize();
     if !constant_eq(computed_tag.as_bytes(), &stored_tag) {
-        anyhow::bail!(
-            "Tag d'authentification invalide : le fichier est corrompu ou a été altéré"
-        );
+        anyhow::bail!("Tag d'authentification invalide : le fichier est corrompu ou a été altéré");
     }
 
     Ok(())

@@ -55,7 +55,10 @@ fn header_corruption_repaired_transparently() {
     fs::write(&enc, bytes).unwrap();
 
     decrypt(&enc, &dec, &dec_cfg(), None).unwrap();
-    assert_eq!(fs::read(&dec).unwrap(), b"donnees protegees par RS d'en-tete");
+    assert_eq!(
+        fs::read(&dec).unwrap(),
+        b"donnees protegees par RS d'en-tete"
+    );
 }
 
 // ── Gestion d'erreurs ─────────────────────────────────────────────────────

@@ -77,12 +77,7 @@ fn encrypt_inner(
                 plaintext,
             )?
         } else {
-            cipher::xchacha_encrypt(
-                &subkeys.chacha_key,
-                &xchacha_nonce,
-                chunk_index,
-                plaintext,
-            )?
+            cipher::xchacha_encrypt(&subkeys.chacha_key, &xchacha_nonce, chunk_index, plaintext)?
         };
 
         // Longueur du ciphertext original (avant RS, utile au décodage)

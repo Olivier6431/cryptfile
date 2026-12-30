@@ -23,7 +23,7 @@ use indicatif::ProgressBar;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::crypto::{keyfile, kdf};
+use crate::crypto::{kdf, keyfile};
 use crate::format::header::{Flags, Header, MAGIC};
 use crate::pipeline::archive;
 use crate::pipeline::output::{self, PendingOutput};
@@ -60,8 +60,8 @@ pub fn decrypt(
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
     output::ensure_distinct(input, output)?;
-    let input_file = File::open(input)
-        .with_context(|| format!("Impossible d'ouvrir : {}", input.display()))?;
+    let input_file =
+        File::open(input).with_context(|| format!("Impossible d'ouvrir : {}", input.display()))?;
     let input_size = input_file
         .metadata()
         .context("Lecture des métadonnées")?
@@ -78,18 +78,22 @@ pub fn decrypt(
         // de taille : on lit les flags de l'en-tête, puis le trailer en fin de
         // fichier si le flag PADDED est présent.
         drop(reader);
-        let mut file = File::open(input)
-            .with_context(|| format!("Réouverture de : {}", input.display()))?;
+        let mut file =
+            File::open(input).with_context(|| format!("Réouverture de : {}", input.display()))?;
         let flags = {
             let mut hr = BufReader::new(&file);
-            Header::read_from(&mut hr).context("Lecture de l'en-tête")?.flags
+            Header::read_from(&mut hr)
+                .context("Lecture de l'en-tête")?
+                .flags
         };
 
         let mut effective_size = input_size;
         if flags.contains(Flags::PADDED) {
-            file.seek(SeekFrom::End(-8)).context("Seek du trailer de padding")?;
+            file.seek(SeekFrom::End(-8))
+                .context("Seek du trailer de padding")?;
             let mut t = [0u8; 8];
-            file.read_exact(&mut t).context("Lecture du trailer de padding")?;
+            file.read_exact(&mut t)
+                .context("Lecture du trailer de padding")?;
             let total_pad = u64::from_le_bytes(t);
             anyhow::ensure!(
                 (8..=input_size).contains(&total_pad),
@@ -98,7 +102,8 @@ pub fn decrypt(
             effective_size = input_size - total_pad;
         }
 
-        file.seek(SeekFrom::Start(0)).context("Retour au début du fichier")?;
+        file.seek(SeekFrom::Start(0))
+            .context("Retour au début du fichier")?;
         let mut r = BufReader::new(file);
         decrypt_stream(&mut r, effective_size, output, config, progress)
     } else {
@@ -173,8 +178,8 @@ fn decrypt_stream<R: Read>(
     }
 
     // ── 5. Sous-clés ─────────────────────────────────────────────────────────
-    let subkeys = kdf::derive_subkeys(&master_key, &header.hkdf_salt)
-        .context("Dérivation HKDF échouée")?;
+    let subkeys =
+        kdf::derive_subkeys(&master_key, &header.hkdf_salt).context("Dérivation HKDF échouée")?;
     master_key.0.zeroize();
 
     // ── 6. Déchiffrement dans un fichier temporaire ──────────────────────────
@@ -191,7 +196,10 @@ fn decrypt_stream<R: Read>(
         // Le plaintext est une archive tar : `output` est le dossier d'extraction.
         let tar_file = File::open(temp.path()).context("Réouverture de l'archive déchiffrée")?;
         if header.flags.contains(Flags::COMPRESSED) {
-            archive::untar(flate2::read::GzDecoder::new(BufReader::new(tar_file)), output)
+            archive::untar(
+                flate2::read::GzDecoder::new(BufReader::new(tar_file)),
+                output,
+            )
         } else {
             archive::untar(BufReader::new(tar_file), output)
         }
@@ -213,7 +221,10 @@ fn decompress(input: &Path, out_file: File) -> Result<()> {
     let mut writer = BufWriter::new(out_file);
     std::io::copy(&mut decoder, &mut writer)?;
     writer.flush()?;
-    writer.get_ref().sync_all().context("fsync du fichier décompressé")
+    writer
+        .get_ref()
+        .sync_all()
+        .context("fsync du fichier décompressé")
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

@@ -18,7 +18,7 @@ messages et documentation en français ; identifiants en anglais.
   changements.
 
 À découper avant d'y ajouter du code (retire les fichiers devenus conformes) :
-`bin/gui.rs`, `format/header.rs`, `util/secure_delete.rs`, `format/ecc.rs`.
+`format/header.rs`, `util/secure_delete.rs`, `format/ecc.rs`.
 
 ## Objectif : post-quantique (à faire)
 

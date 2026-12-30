@@ -6,12 +6,12 @@
 //! Chaque chunk inclut son index dans l'AAD pour prévenir les attaques
 //! par réordonnancement (reordering attacks).
 
+use aes_gcm::{Aes256Gcm, Nonce as AesNonce};
 use anyhow::Result;
 use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
     aead::{Aead, KeyInit, Payload},
 };
-use aes_gcm::{Aes256Gcm, Nonce as AesNonce};
 
 /// Taille d'un chunk en clair lors du chiffrement en streaming.
 pub const CHUNK_SIZE: usize = 1024 * 1024; // 1 MiB
@@ -44,7 +44,13 @@ pub fn xchacha_encrypt(
     let aad = chunk_aad(chunk_index);
 
     cipher
-        .encrypt(nonce, Payload { msg: plaintext, aad: &aad })
+        .encrypt(
+            nonce,
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
+        )
         .map_err(|_| anyhow::anyhow!("Chiffrement XChaCha20-Poly1305 échoué"))
 }
 
@@ -64,11 +70,15 @@ pub fn xchacha_decrypt(
     let aad = chunk_aad(chunk_index);
 
     cipher
-        .decrypt(nonce, Payload { msg: ciphertext, aad: &aad })
+        .decrypt(
+            nonce,
+            Payload {
+                msg: ciphertext,
+                aad: &aad,
+            },
+        )
         .map_err(|_| {
-            anyhow::anyhow!(
-                "Déchiffrement échoué : mot de passe incorrect ou données corrompues"
-            )
+            anyhow::anyhow!("Déchiffrement échoué : mot de passe incorrect ou données corrompues")
         })
 }
 
@@ -87,7 +97,13 @@ pub fn aes_gcm_encrypt(
     let aad = chunk_aad(chunk_index);
 
     cipher
-        .encrypt(nonce, Payload { msg: plaintext, aad: &aad })
+        .encrypt(
+            nonce,
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
+        )
         .map_err(|_| anyhow::anyhow!("Chiffrement AES-256-GCM échoué"))
 }
 
@@ -104,7 +120,13 @@ pub fn aes_gcm_decrypt(
     let aad = chunk_aad(chunk_index);
 
     cipher
-        .decrypt(nonce, Payload { msg: ciphertext, aad: &aad })
+        .decrypt(
+            nonce,
+            Payload {
+                msg: ciphertext,
+                aad: &aad,
+            },
+        )
         .map_err(|_| anyhow::anyhow!("Déchiffrement AES-256-GCM échoué"))
 }
 

@@ -66,7 +66,11 @@ const KEY_LABEL: &[u8] = b"cryptfile-v2-deniable-envelope";
 /// tests de `tests/compat.rs` utilisent les vrais.
 fn envelope_params() -> KdfParams {
     if cfg!(test) {
-        KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 }
+        KdfParams {
+            memory_kib: 64,
+            iterations: 1,
+            parallelism: 1,
+        }
     } else {
         KdfParams::paranoid()
     }
@@ -104,7 +108,10 @@ pub fn seal(password: &[u8], keyfile_key: Option<&KeyfileKey>) -> Result<Sealed>
     let mut prefix = [0u8; OVERHEAD as usize];
     prefix[..SALT_LEN].copy_from_slice(&salt);
     prefix[SALT_LEN..].copy_from_slice(&nonce);
-    Ok(Sealed { prefix, cipher: new_cipher(&key, &nonce) })
+    Ok(Sealed {
+        prefix,
+        cipher: new_cipher(&key, &nonce),
+    })
 }
 
 /// Cherche le cipher qui ouvre l'enveloppe, format actuel puis ancien.

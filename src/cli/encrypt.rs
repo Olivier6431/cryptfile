@@ -17,7 +17,10 @@ use super::shred::shred_dir;
 pub fn run(args: EncryptArgs) -> Result<()> {
     let password = read_password_confirm(args.password.as_deref())?;
 
-    anyhow::ensure!(!(args.pad && args.deniable), "--pad et --deniable sont incompatibles");
+    anyhow::ensure!(
+        !(args.pad && args.deniable),
+        "--pad et --deniable sont incompatibles"
+    );
 
     if args.deniable {
         eprintln!(
@@ -27,19 +30,35 @@ pub fn run(args: EncryptArgs) -> Result<()> {
     }
 
     let mut flags = Flags::empty();
-    if args.paranoid         { flags |= Flags::PARANOID; }
-    if args.reed_solomon     { flags |= Flags::REED_SOLOMON; }
-    if args.compress         { flags |= Flags::COMPRESSED; }
-    if args.pad              { flags |= Flags::PADDED; }
-    if !args.keyfiles.is_empty() { flags |= Flags::KEYFILE; }
-    if args.keyfile_ordered  { flags |= Flags::KEYFILE_ORDERED; }
+    if args.paranoid {
+        flags |= Flags::PARANOID;
+    }
+    if args.reed_solomon {
+        flags |= Flags::REED_SOLOMON;
+    }
+    if args.compress {
+        flags |= Flags::COMPRESSED;
+    }
+    if args.pad {
+        flags |= Flags::PADDED;
+    }
+    if !args.keyfiles.is_empty() {
+        flags |= Flags::KEYFILE;
+    }
+    if args.keyfile_ordered {
+        flags |= Flags::KEYFILE_ORDERED;
+    }
 
     // Le mode paranoïaque renforce aussi la KDF (1 Gio / 8 passes),
     // sauf si l'utilisateur a fourni ses propres valeurs.
-    let base_kdf = if args.paranoid { KdfParams::paranoid() } else { KdfParams::standard() };
+    let base_kdf = if args.paranoid {
+        KdfParams::paranoid()
+    } else {
+        KdfParams::standard()
+    };
     let kdf_params = KdfParams {
-        memory_kib:  args.argon2_memory.unwrap_or(base_kdf.memory_kib),
-        iterations:  args.argon2_iter.unwrap_or(base_kdf.iterations),
+        memory_kib: args.argon2_memory.unwrap_or(base_kdf.memory_kib),
+        iterations: args.argon2_iter.unwrap_or(base_kdf.iterations),
         parallelism: base_kdf.parallelism,
     };
 
@@ -85,7 +104,11 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             }
         }
 
-        println!("✓ {} fichier(s) chiffré(s) dans {}", files.len(), args.input.display());
+        println!(
+            "✓ {} fichier(s) chiffré(s) dans {}",
+            files.len(),
+            args.input.display()
+        );
     } else if args.input.is_dir() {
         // Défaut dossier : archive tar streamée → un seul .crypt.
         // Ne révèle ni les noms, ni les tailles, ni l'arborescence.
@@ -121,7 +144,9 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             shred_dir(&args.input)?;
         }
     } else {
-        let output = args.output.unwrap_or_else(|| default_encrypt_output(&args.input));
+        let output = args
+            .output
+            .unwrap_or_else(|| default_encrypt_output(&args.input));
 
         let config = EncryptConfig {
             password: Zeroizing::new(password.as_bytes().to_vec()),

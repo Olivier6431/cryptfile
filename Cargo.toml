@@ -34,7 +34,11 @@ anyhow     = "1"
 rpassword  = "7"
 
 # GUI
-eframe = "0.29"
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit", "clipboard", "default_fonts", "glow", "wayland", "x11",
+] }
+# Même version qu'eframe : sert seulement à embarquer les polices emoji
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 
 # Génération de nombres aléatoires cryptographiquement sûrs
 rand = "0.8"
@@ -53,7 +57,7 @@ walkdir = "2"
 
 [[bin]]
 name = "cryptfile-gui"
-path = "src/bin/gui.rs"
+path = "src/bin/gui/main.rs"
 
 [dev-dependencies]
 tempfile = "3"

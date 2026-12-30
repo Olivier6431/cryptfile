@@ -5,15 +5,15 @@
 //! passe (2FA physique).
 //!
 //! Deux modes :
-//! - **Ordonné**   : SHA3-256 incrémental sur `longueur ‖ contenu` de chaque
-//!                   fichier dans l'ordre fourni (encodage injectif : aucune
-//!                   ambiguïté de frontières entre keyfiles consécutifs).
-//! - **Non-ordonné**: SHA3-256 individuel de chaque fichier, puis SHA3-256 de
-//!                   la liste **triée** des hashes. Insensible à l'ordre, sans
-//!                   la malléabilité algébrique d'une combinaison XOR
-//!                   (problème k-XOR / attaque de Wagner). Les keyfiles au
-//!                   contenu identique sont rejetés (doublon inutile,
-//!                   symptôme d'erreur d'utilisation).
+//! - **Ordonné** : SHA3-256 incrémental sur `longueur ‖ contenu` de chaque
+//!   fichier dans l'ordre fourni (encodage injectif : aucune
+//!   ambiguïté de frontières entre keyfiles consécutifs).
+//! - **Non-ordonné** : SHA3-256 individuel de chaque fichier, puis SHA3-256 de
+//!   la liste **triée** des hashes. Insensible à l'ordre, sans
+//!   la malléabilité algébrique d'une combinaison XOR
+//!   (problème k-XOR / attaque de Wagner). Les keyfiles au
+//!   contenu identique sont rejetés (doublon inutile,
+//!   symptôme d'erreur d'utilisation).
 
 use anyhow::{Context, Result};
 use sha3::{Digest, Sha3_256};
@@ -87,7 +87,7 @@ pub fn hash_keyfiles_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey>
 
     // Tri sur le hash : rend la combinaison indépendante de l'ordre fourni,
     // avec un encodage injectif (hashes de taille fixe concaténés).
-    hashes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+    hashes.sort_unstable_by_key(|(hash, _)| *hash);
 
     let mut hasher = Sha3_256::new();
     for (hash, _) in &hashes {

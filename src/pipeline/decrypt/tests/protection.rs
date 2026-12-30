@@ -14,7 +14,10 @@ fn same_input_and_output_is_refused_even_with_overwrite() {
     let file = tmp.path().join("a.txt");
     fs::write(&file, b"important").unwrap();
     for overwrite in [false, true] {
-        let cfg = EncryptConfig { overwrite, ..enc_cfg(Flags::empty()) };
+        let cfg = EncryptConfig {
+            overwrite,
+            ..enc_cfg(Flags::empty())
+        };
         assert!(encrypt(&file, &file, &cfg, None).is_err());
         assert_eq!(fs::read(&file).unwrap(), b"important");
     }
@@ -24,20 +27,29 @@ fn same_input_and_output_is_refused_even_with_overwrite() {
 fn existing_output_is_kept_unless_overwrite() {
     for flags in [Flags::empty(), Flags::COMPRESSED] {
         let tmp = TempDir::new().unwrap();
-        let (input, enc, dec) =
-            (tmp.path().join("a"), tmp.path().join("a.crypt"), tmp.path().join("out"));
+        let (input, enc, dec) = (
+            tmp.path().join("a"),
+            tmp.path().join("a.crypt"),
+            tmp.path().join("out"),
+        );
         fs::write(&input, b"nouveau").unwrap();
         fs::write(&enc, b"ancien chiffre").unwrap();
         fs::write(&dec, b"ancien clair").unwrap();
 
         assert!(encrypt(&input, &enc, &enc_cfg(flags), None).is_err());
         assert_eq!(fs::read(&enc).unwrap(), b"ancien chiffre");
-        let cfg = EncryptConfig { overwrite: true, ..enc_cfg(flags) };
+        let cfg = EncryptConfig {
+            overwrite: true,
+            ..enc_cfg(flags)
+        };
         encrypt(&input, &enc, &cfg, None).unwrap();
 
         assert!(decrypt(&enc, &dec, &dec_cfg(), None).is_err());
         assert_eq!(fs::read(&dec).unwrap(), b"ancien clair");
-        let cfg = DecryptConfig { overwrite: true, ..dec_cfg() };
+        let cfg = DecryptConfig {
+            overwrite: true,
+            ..dec_cfg()
+        };
         decrypt(&enc, &dec, &cfg, None).unwrap();
         assert_eq!(fs::read(&dec).unwrap(), b"nouveau");
         assert_eq!(count(tmp.path()), 3); // Aucun temporaire oublié.
@@ -47,8 +59,11 @@ fn existing_output_is_kept_unless_overwrite() {
 #[test]
 fn failed_overwrite_keeps_previous_file() {
     let tmp = TempDir::new().unwrap();
-    let (input, enc, dec) =
-        (tmp.path().join("a"), tmp.path().join("a.crypt"), tmp.path().join("out"));
+    let (input, enc, dec) = (
+        tmp.path().join("a"),
+        tmp.path().join("a.crypt"),
+        tmp.path().join("out"),
+    );
     fs::write(&input, b"secret").unwrap();
     fs::write(&dec, b"ancien clair").unwrap();
     encrypt(&input, &enc, &enc_cfg(Flags::empty()), None).unwrap();
@@ -56,7 +71,10 @@ fn failed_overwrite_keeps_previous_file() {
     *bytes.last_mut().unwrap() ^= 0xFF; // Tag global faux : échec tardif.
     fs::write(&enc, bytes).unwrap();
 
-    let cfg = DecryptConfig { overwrite: true, ..dec_cfg() };
+    let cfg = DecryptConfig {
+        overwrite: true,
+        ..dec_cfg()
+    };
     assert!(decrypt(&enc, &dec, &cfg, None).is_err());
     assert_eq!(fs::read(&dec).unwrap(), b"ancien clair");
     assert_eq!(count(tmp.path()), 3);
@@ -87,7 +105,10 @@ fn empty_password_is_refused() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("a");
     fs::write(&input, b"x").unwrap();
-    let cfg = EncryptConfig { password: Zeroizing::new(vec![]), ..enc_cfg(Flags::empty()) };
+    let cfg = EncryptConfig {
+        password: Zeroizing::new(vec![]),
+        ..enc_cfg(Flags::empty())
+    };
     assert!(encrypt(&input, &tmp.path().join("b"), &cfg, None).is_err());
     assert_eq!(count(tmp.path()), 1);
 }
@@ -95,15 +116,20 @@ fn empty_password_is_refused() {
 #[test]
 fn deniable_envelope_requires_the_keyfiles() {
     let tmp = TempDir::new().unwrap();
-    let (input, enc, dec) = (tmp.path().join("a"), tmp.path().join("e"), tmp.path().join("d"));
+    let (input, enc, dec) = (
+        tmp.path().join("a"),
+        tmp.path().join("e"),
+        tmp.path().join("d"),
+    );
     let keyfiles = vec![tmp.path().join("k2"), tmp.path().join("k1")];
     fs::write(&input, b"secret").unwrap();
     fs::write(&keyfiles[0], b"cle 2").unwrap();
     fs::write(&keyfiles[1], b"cle 1").unwrap();
 
-    for (flags, ordered) in
-        [(Flags::KEYFILE, false), (Flags::KEYFILE | Flags::KEYFILE_ORDERED, true)]
-    {
+    for (flags, ordered) in [
+        (Flags::KEYFILE, false),
+        (Flags::KEYFILE | Flags::KEYFILE_ORDERED, true),
+    ] {
         let cfg = EncryptConfig {
             keyfiles: keyfiles.clone(),
             keyfile_ordered: ordered,
@@ -124,7 +150,11 @@ fn deniable_envelope_requires_the_keyfiles() {
         assert!(found.unwrap().is_none());
         assert!(decrypt(&enc, &dec, &dec_cfg(), None).is_err());
 
-        let cfg = DecryptConfig { keyfiles: keyfiles.clone(), overwrite: true, ..dec_cfg() };
+        let cfg = DecryptConfig {
+            keyfiles: keyfiles.clone(),
+            overwrite: true,
+            ..dec_cfg()
+        };
         decrypt(&enc, &dec, &cfg, None).unwrap();
         assert_eq!(fs::read(&dec).unwrap(), b"secret");
         fs::remove_file(&dec).unwrap();

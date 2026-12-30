@@ -56,9 +56,15 @@ pub fn run(args: DecryptArgs) -> Result<()> {
             }
         }
 
-        println!("✓ {} fichier(s) déchiffré(s) dans {}", files.len(), args.input.display());
+        println!(
+            "✓ {} fichier(s) déchiffré(s) dans {}",
+            files.len(),
+            args.input.display()
+        );
     } else {
-        let output = args.output.unwrap_or_else(|| default_decrypt_output(&args.input));
+        let output = args
+            .output
+            .unwrap_or_else(|| default_decrypt_output(&args.input));
 
         let config = DecryptConfig {
             password: Zeroizing::new(password.as_bytes().to_vec()),

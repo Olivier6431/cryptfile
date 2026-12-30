@@ -12,7 +12,11 @@ fn fast_config(content: &[u8], tmp: &TempDir) -> (PathBuf, PathBuf, EncryptConfi
     fs::write(&input, content).unwrap();
     let cfg = EncryptConfig {
         password: Zeroizing::new(b"password_test".to_vec()),
-        kdf_params: KdfParams { memory_kib: 64, iterations: 2, parallelism: 1 },
+        kdf_params: KdfParams {
+            memory_kib: 64,
+            iterations: 2,
+            parallelism: 1,
+        },
         ..Default::default()
     };
     (input, output, cfg)

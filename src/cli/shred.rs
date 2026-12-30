@@ -54,7 +54,10 @@ pub fn shred_single(path: &Path) -> Result<()> {
 
 /// Supprime de façon sécurisée chaque fichier du dossier, puis le dossier lui-même.
 pub fn shred_dir(dir: &Path) -> Result<()> {
-    for entry in walkdir::WalkDir::new(dir).into_iter().filter_map(|e| e.ok()) {
+    for entry in walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         if entry.file_type().is_file() {
             shred_single(entry.path())?;
         }

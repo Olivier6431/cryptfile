@@ -59,10 +59,7 @@ pub fn verify_block(encoded: &[u8; ENCODED_BYTES]) -> bool {
 /// `erasures` : indices (0..136) des bytes connus comme corrompus ou manquants.
 /// Capacité : 2·erreurs_inconnues + erasures_connues ≤ 8, soit jusqu'à
 /// 8 bytes effacés si toutes les positions sont connues.
-pub fn decode_block(
-    encoded: &[u8; ENCODED_BYTES],
-    erasures: &[usize],
-) -> Result<[u8; DATA_BYTES]> {
+pub fn decode_block(encoded: &[u8; ENCODED_BYTES], erasures: &[usize]) -> Result<[u8; DATA_BYTES]> {
     if erasures.len() > PARITY_BYTES {
         anyhow::bail!(
             "Trop d'erasures ({} > {}), impossible de reconstruire",
@@ -167,7 +164,7 @@ pub struct DecodeResult {
 }
 
 pub fn decode_slice(encoded: &[u8]) -> Result<DecodeResult> {
-    if encoded.len() % ENCODED_BYTES != 0 {
+    if !encoded.len().is_multiple_of(ENCODED_BYTES) {
         anyhow::bail!(
             "Longueur RS invalide : {} n'est pas un multiple de {}",
             encoded.len(),
@@ -194,7 +191,11 @@ pub fn decode_slice(encoded: &[u8]) -> Result<DecodeResult> {
         }
     }
 
-    Ok(DecodeResult { data, repaired_blocks, corrupt_blocks })
+    Ok(DecodeResult {
+        data,
+        repaired_blocks,
+        corrupt_blocks,
+    })
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────

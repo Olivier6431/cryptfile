@@ -59,6 +59,9 @@ mod tests {
         untar(tar_bytes.as_slice(), &dst).unwrap();
 
         assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"contenu A");
-        assert_eq!(fs::read(dst.join("sub").join("b.bin")).unwrap(), [0u8, 1, 2, 3]);
+        assert_eq!(
+            fs::read(dst.join("sub").join("b.bin")).unwrap(),
+            [0u8, 1, 2, 3]
+        );
     }
 }

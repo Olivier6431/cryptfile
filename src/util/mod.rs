@@ -2,8 +2,8 @@ pub mod progress;
 pub mod secure_delete;
 
 pub use secure_delete::{
-    secure_delete, secure_delete_with_progress, OVERWRITE_PASSES,
-    crypto_shred, crypto_shred_with_progress,
+    OVERWRITE_PASSES, crypto_shred, crypto_shred_with_progress, secure_delete,
+    secure_delete_with_progress,
 };
 
 use std::path::Path;

@@ -187,7 +187,11 @@ mod tests {
     }
 
     fn fast_params() -> KdfParams {
-        KdfParams { memory_kib: 64, iterations: 2, parallelism: 1 }
+        KdfParams {
+            memory_kib: 64,
+            iterations: 2,
+            parallelism: 1,
+        }
     }
 
     #[test]
@@ -240,7 +244,10 @@ mod tests {
     fn verification_hash_is_deterministic() {
         let p = fast_params();
         let k = derive_master_key(test_password(), &test_salt(), &p).unwrap();
-        assert_eq!(password_verification_hash(&k), password_verification_hash(&k));
+        assert_eq!(
+            password_verification_hash(&k),
+            password_verification_hash(&k)
+        );
     }
 
     #[test]
@@ -248,6 +255,9 @@ mod tests {
         let p = fast_params();
         let k1 = derive_master_key(b"pass_a", &test_salt(), &p).unwrap();
         let k2 = derive_master_key(b"pass_b", &test_salt(), &p).unwrap();
-        assert_ne!(password_verification_hash(&k1), password_verification_hash(&k2));
+        assert_ne!(
+            password_verification_hash(&k1),
+            password_verification_hash(&k2)
+        );
     }
 }

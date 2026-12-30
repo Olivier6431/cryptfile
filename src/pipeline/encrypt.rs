@@ -42,7 +42,7 @@ use indicatif::ProgressBar;
 use rand::RngCore;
 use zeroize::Zeroize;
 
-use crate::crypto::{envelope, keyfile, kdf};
+use crate::crypto::{envelope, kdf, keyfile};
 use crate::format::ecc;
 use crate::format::header::{Flags, Header};
 use crate::pipeline::archive;
@@ -138,8 +138,14 @@ pub fn encrypt_stream<R: Read>(
 
 /// Vérifie la demande avant tout calcul coûteux et toute écriture.
 fn check_request(output: &Path, config: &EncryptConfig) -> Result<()> {
-    anyhow::ensure!(!config.password.is_empty(), "Le mot de passe ne peut pas être vide");
-    config.kdf_params.validate().context("Paramètres KDF invalides")?;
+    anyhow::ensure!(
+        !config.password.is_empty(),
+        "Le mot de passe ne peut pas être vide"
+    );
+    config
+        .kdf_params
+        .validate()
+        .context("Paramètres KDF invalides")?;
     if config.deniable {
         // Le padding s'appuie sur un trailer en clair en fin de fichier, ce qui
         // trahirait l'enveloppe censée ressembler à des octets aléatoires.
@@ -173,9 +179,8 @@ fn encrypt_to_temp<R: Read>(
     rng.fill_bytes(&mut aes_nonce);
 
     // ── 2. Dérivation de clé ─────────────────────────────────────────────────
-    let mut master_key =
-        kdf::derive_master_key(&config.password, &argon2_salt, &config.kdf_params)
-            .context("Dérivation Argon2id échouée")?;
+    let mut master_key = kdf::derive_master_key(&config.password, &argon2_salt, &config.kdf_params)
+        .context("Dérivation Argon2id échouée")?;
 
     // ── 3. Keyfiles ──────────────────────────────────────────────────────────
     let mut keyfile_key = None;
@@ -197,22 +202,24 @@ fn encrypt_to_temp<R: Read>(
 
     // ── 4. Hash de vérification + sous-clés ─────────────────────────────────
     let key_hash = kdf::password_verification_hash(&master_key);
-    let subkeys = kdf::derive_subkeys(&master_key, &hkdf_salt)
-        .context("Dérivation HKDF échouée")?;
+    let subkeys =
+        kdf::derive_subkeys(&master_key, &hkdf_salt).context("Dérivation HKDF échouée")?;
     master_key.0.zeroize();
 
     // ── 5. Header ────────────────────────────────────────────────────────────
-    let header = Header::new(
-        config.flags,
-        config.comment.clone(),
-        &config.kdf_params,
+    let header = Header {
+        flags: config.flags,
+        comment: config.comment.clone(),
+        argon2_mem_kib: config.kdf_params.memory_kib,
+        argon2_iter: config.kdf_params.iterations,
+        argon2_para: config.kdf_params.parallelism,
         argon2_salt,
         hkdf_salt,
         xchacha_nonce,
         aes_nonce,
         key_hash,
         keyfile_hash,
-    )?;
+    };
 
     // ── 6. Enveloppe déniable optionnelle, liée elle aussi aux keyfiles ──────
     let envelope = if config.deniable {
@@ -241,7 +248,8 @@ fn write_output<R: Read>(
 ) -> Result<()> {
     if let Some(envelope::Sealed { prefix, cipher }) = envelope {
         // Sel + nonce bruts en tête : indiscernables d'octets aléatoires.
-        file.write_all(&prefix).context("Écriture du début d'enveloppe")?;
+        file.write_all(&prefix)
+            .context("Écriture du début d'enveloppe")?;
         let mut writer = BufWriter::new(envelope::CipherWriter::new(file, cipher));
         encrypt_source(reader, &mut writer, config, header, subkeys, progress)?;
         return writer.flush().context("Flush du flux chiffré");

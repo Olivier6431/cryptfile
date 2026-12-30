@@ -70,8 +70,8 @@ pub fn secure_delete(path: &Path) -> Result<()> {
 
 /// Variante avec barre de progression.
 pub fn secure_delete_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Result<()> {
-    let meta = fs::metadata(path)
-        .with_context(|| format!("Fichier inaccessible : {}", path.display()))?;
+    let meta =
+        fs::metadata(path).with_context(|| format!("Fichier inaccessible : {}", path.display()))?;
 
     if !meta.is_file() {
         anyhow::bail!(
@@ -126,8 +126,8 @@ pub fn crypto_shred(path: &Path) -> Result<()> {
 
 /// Variante avec barre de progression.
 pub fn crypto_shred_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Result<()> {
-    let meta = fs::metadata(path)
-        .with_context(|| format!("Fichier inaccessible : {}", path.display()))?;
+    let meta =
+        fs::metadata(path).with_context(|| format!("Fichier inaccessible : {}", path.display()))?;
 
     if !meta.is_file() {
         anyhow::bail!(
@@ -165,7 +165,9 @@ pub fn crypto_shred_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Resu
 
     // ── Étape 3 : suppression sécurisée du fichier chiffré temporaire ─────────
     // La clé est déjà perdue — on efface également le ciphertext par précaution.
-    let temp_size = fs::metadata(&temp_path).map(|m| m.len()).unwrap_or(file_size);
+    let temp_size = fs::metadata(&temp_path)
+        .map(|m| m.len())
+        .unwrap_or(file_size);
     overwrite_random(&temp_path, temp_size, None)
         .context("Écrasement aléatoire du fichier chiffré")?;
     truncate_to_zero(&temp_path).context("Troncature du fichier chiffré")?;
@@ -174,8 +176,12 @@ pub fn crypto_shred_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Resu
         Ok(()) => anon_temp,
         Err(_) => temp_path.clone(),
     };
-    fs::remove_file(&temp_final)
-        .with_context(|| format!("Suppression du chiffré impossible : {}", temp_final.display()))?;
+    fs::remove_file(&temp_final).with_context(|| {
+        format!(
+            "Suppression du chiffré impossible : {}",
+            temp_final.display()
+        )
+    })?;
 
     Ok(())
 }
@@ -195,17 +201,16 @@ fn overwrite_with_paranoid_encryption(
 
     // Génération des clés et nonces éphémères (jamais persistés).
     let mut xchacha_key = [0u8; 32];
-    let mut aes_key     = [0u8; 32];
+    let mut aes_key = [0u8; 32];
     let mut xchacha_nonce = [0u8; 24];
-    let mut aes_nonce   = [0u8; 12];
+    let mut aes_nonce = [0u8; 12];
     rng.fill_bytes(&mut xchacha_key);
     rng.fill_bytes(&mut aes_key);
     rng.fill_bytes(&mut xchacha_nonce);
     rng.fill_bytes(&mut aes_nonce);
 
     let mut reader = BufReader::new(
-        fs::File::open(input)
-            .with_context(|| format!("Ouverture de : {}", input.display()))?,
+        fs::File::open(input).with_context(|| format!("Ouverture de : {}", input.display()))?,
     );
     let file_out = fs::File::create(output)
         .with_context(|| format!("Création du fichier chiffré : {}", output.display()))?;
@@ -220,7 +225,9 @@ fn overwrite_with_paranoid_encryption(
     let encrypt_result = (|| -> Result<()> {
         while remaining > 0 {
             let n = (remaining as usize).min(WRITE_CHUNK);
-            let read = reader.read(&mut buf[..n]).context("Lecture du chunk source")?;
+            let read = reader
+                .read(&mut buf[..n])
+                .context("Lecture du chunk source")?;
             if read == 0 {
                 break;
             }
@@ -235,7 +242,9 @@ fn overwrite_with_paranoid_encryption(
             )
             .context("Chiffrement paranoïaque échoué")?;
 
-            writer.write_all(&ciphertext).context("Écriture du chunk chiffré")?;
+            writer
+                .write_all(&ciphertext)
+                .context("Écriture du chunk chiffré")?;
 
             cipher::increment_nonce(&mut xchacha_nonce);
             cipher::increment_nonce(&mut aes_nonce);
@@ -247,7 +256,10 @@ fn overwrite_with_paranoid_encryption(
             }
         }
         writer.flush()?;
-        writer.get_ref().sync_all().context("fsync du fichier chiffré")?;
+        writer
+            .get_ref()
+            .sync_all()
+            .context("fsync du fichier chiffré")?;
         Ok(())
     })();
 
@@ -267,7 +279,8 @@ fn overwrite_random(path: &Path, file_size: u64, pb: Option<&ProgressBar>) -> Re
         .open(path)
         .with_context(|| format!("Ouverture en écriture : {}", path.display()))?;
 
-    file.seek(SeekFrom::Start(0)).context("Seek début de fichier")?;
+    file.seek(SeekFrom::Start(0))
+        .context("Seek début de fichier")?;
 
     let mut buf = vec![0u8; WRITE_CHUNK];
     let mut rng = rand::rngs::OsRng;
@@ -276,7 +289,8 @@ fn overwrite_random(path: &Path, file_size: u64, pb: Option<&ProgressBar>) -> Re
     while remaining > 0 {
         let n = (remaining as usize).min(WRITE_CHUNK);
         rng.fill_bytes(&mut buf[..n]);
-        file.write_all(&buf[..n]).context("Écriture aléatoire échouée")?;
+        file.write_all(&buf[..n])
+            .context("Écriture aléatoire échouée")?;
         remaining -= n as u64;
 
         if let Some(pb) = pb {
@@ -309,9 +323,7 @@ fn anonymous_path(path: &Path) -> PathBuf {
     rng.fill_bytes(&mut bytes);
     let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
 
-    path.parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(name)
+    path.parent().unwrap_or_else(|| Path::new(".")).join(name)
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────

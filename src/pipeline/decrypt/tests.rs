@@ -4,12 +4,16 @@ mod protection;
 use std::fs;
 
 use super::*;
-use crate::pipeline::encrypt::{EncryptConfig, encrypt};
-use crate::format::header::Flags;
 use crate::crypto::kdf::KdfParams;
+use crate::format::header::Flags;
+use crate::pipeline::encrypt::{EncryptConfig, encrypt};
 use tempfile::TempDir;
 
-const FAST_PARAMS: KdfParams = KdfParams { memory_kib: 64, iterations: 2, parallelism: 1 };
+const FAST_PARAMS: KdfParams = KdfParams {
+    memory_kib: 64,
+    iterations: 2,
+    parallelism: 1,
+};
 const PASSWORD: &[u8] = b"super_secret_password";
 
 /// Retourne un EncryptConfig minimal avec des paramètres de test rapides.
@@ -107,7 +111,10 @@ fn roundtrip_directory_archive() {
     decrypt(&enc, &out, &dec_cfg(), None).unwrap();
 
     assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"fichier A");
-    assert_eq!(fs::read(out.join("sub").join("b.bin")).unwrap(), vec![7u8; 4096]);
+    assert_eq!(
+        fs::read(out.join("sub").join("b.bin")).unwrap(),
+        vec![7u8; 4096]
+    );
 }
 
 #[test]
@@ -117,12 +124,14 @@ fn roundtrip_directory_archive_compressed() {
     let enc = tmp.path().join("dossier.crypt");
     let out = tmp.path().join("restaure");
 
-    crate::pipeline::encrypt::encrypt_dir(&src, &enc, &enc_cfg(Flags::COMPRESSED), None)
-        .unwrap();
+    crate::pipeline::encrypt::encrypt_dir(&src, &enc, &enc_cfg(Flags::COMPRESSED), None).unwrap();
     decrypt(&enc, &out, &dec_cfg(), None).unwrap();
 
     assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"fichier A");
-    assert_eq!(fs::read(out.join("sub").join("b.bin")).unwrap(), vec![7u8; 4096]);
+    assert_eq!(
+        fs::read(out.join("sub").join("b.bin")).unwrap(),
+        vec![7u8; 4096]
+    );
 }
 
 #[test]

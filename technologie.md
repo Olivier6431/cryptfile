@@ -112,7 +112,7 @@ est en revanche extrait directement à son emplacement.
 | `clap` | Commandes, options et aide |
 | `rpassword` | Saisie masquée du mot de passe |
 | `indicatif` | Barres de progression |
-| `eframe` | Fenêtre et interface graphique |
+| `eframe` | Fenêtre et interface graphique, affichage par `glow` (OpenGL) |
 | `anyhow` | Messages d'erreur avec contexte |
 | `bitflags` | Options stockées dans l'en-tête |
 | `tempfile` | Fichiers jetables pour les tests |
@@ -141,7 +141,7 @@ Le détail des champs est dans `src/format/header.rs`.
 src/
 ├── main.rs       point d'entrée de la ligne de commande
 ├── cli/          options et commandes
-├── bin/gui.rs    interface graphique
+├── bin/gui/      interface graphique
 ├── crypto/       chiffrement, clés, keyfiles, enveloppe déniable
 ├── format/       en-tête et Reed-Solomon
 ├── pipeline/     chiffrement, déchiffrement, archivage, fichiers de sortie

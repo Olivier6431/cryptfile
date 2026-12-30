@@ -109,40 +109,6 @@ pub struct Header {
 }
 
 impl Header {
-    /// Constructeur principal utilisé lors du chiffrement.
-    pub fn new(
-        flags: Flags,
-        comment: String,
-        kdf_params: &KdfParams,
-        argon2_salt: [u8; 32],
-        hkdf_salt: [u8; 32],
-        xchacha_nonce: [u8; 24],
-        aes_nonce: [u8; 12],
-        key_hash: [u8; 32],
-        keyfile_hash: [u8; 32],
-    ) -> Result<Self> {
-        if comment.len() > MAX_COMMENT_LEN {
-            anyhow::bail!(
-                "Commentaire trop long ({} bytes, max {})",
-                comment.len(),
-                MAX_COMMENT_LEN
-            );
-        }
-        Ok(Self {
-            flags,
-            comment,
-            argon2_mem_kib: kdf_params.memory_kib,
-            argon2_iter: kdf_params.iterations,
-            argon2_para: kdf_params.parallelism,
-            argon2_salt,
-            hkdf_salt,
-            xchacha_nonce,
-            aes_nonce,
-            key_hash,
-            keyfile_hash,
-        })
-    }
-
     /// Extrait les paramètres KDF pour reconstruire Argon2id lors du déchiffrement.
     pub fn kdf_params(&self) -> KdfParams {
         KdfParams {
@@ -172,6 +138,11 @@ impl Header {
 
     /// Sérialise en bytes et ajoute le checksum BLAKE3 en fin de buffer.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        anyhow::ensure!(
+            self.comment.len() <= MAX_COMMENT_LEN,
+            "Commentaire trop long ({} bytes, max {MAX_COMMENT_LEN})",
+            self.comment.len()
+        );
         let mut buf = Vec::with_capacity(self.serialized_size());
 
         // Magic
@@ -283,9 +254,7 @@ impl Header {
         // Vérification : BLAKE3 sur les bytes 0..checksum_offset
         let computed = blake3::hash(&data[..checksum_offset]);
         if computed.as_bytes() != &stored_checksum {
-            anyhow::bail!(
-                "Checksum de l'en-tête invalide : fichier corrompu ou tronqué"
-            );
+            anyhow::bail!("Checksum de l'en-tête invalide : fichier corrompu ou tronqué");
         }
 
         let total_consumed = cursor.position() as usize;
@@ -572,22 +541,8 @@ mod tests {
 
     #[test]
     fn oversized_comment_rejected() {
-        let kdf = KdfParams {
-            memory_kib: 64 * 1024,
-            iterations: 2,
-            parallelism: 1,
-        };
-        let result = Header::new(
-            Flags::empty(),
-            "B".repeat(MAX_COMMENT_LEN + 1),
-            &kdf,
-            [0u8; 32],
-            [0u8; 32],
-            [0u8; 24],
-            [0u8; 12],
-            [0u8; 32],
-            [0u8; 32],
-        );
-        assert!(result.is_err());
+        let mut h = empty_comment_header();
+        h.comment = "B".repeat(MAX_COMMENT_LEN + 1);
+        assert!(h.to_bytes().is_err());
     }
 }

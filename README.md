@@ -36,7 +36,7 @@ Il s'utilise en ligne de commande (`cryptfile`) ou avec une interface graphique
 
 ## Installation
 
-Prérequis : [Rust](https://rustup.rs) 1.89 ou plus récent.
+Prérequis : [Rust](https://rustup.rs) 1.95 ou plus récent.
 
 ```sh
 cargo build --release
