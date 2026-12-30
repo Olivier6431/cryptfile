@@ -1,4 +1,5 @@
 pub mod archive;
+mod cleanup;
 pub mod decrypt;
 pub mod encrypt;
 
