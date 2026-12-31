@@ -23,7 +23,7 @@ supposés connus de l'attaquant (principe de Kerckhoffs).
 | Essaie des mots de passe hors ligne | Coût d'Argon2id, sel propre à chaque fichier |
 | Connaît le mot de passe, pas le keyfile | La clé dépend aussi des keyfiles |
 | Modifie, tronque ou réordonne un fichier | Tag par bloc, numéro de bloc authentifié, MAC global |
-| Fait ouvrir un fichier piégé | Tailles bornées, Argon2id limité à 1 Gio sans accord explicite, erreurs sans plantage |
+| Fait ouvrir un fichier piégé | Tailles bornées, Argon2id limité sans accord explicite à 1 Gio, et à 8 Gio en mémoire × passes, même dans une enveloppe de déni plausible, erreurs sans plantage |
 | Lit l'espace libre du disque ou le fichier d'échange | Clés effacées et verrouillées en mémoire, au mieux |
 
 Un attaquant qui possède le fichier peut tester des mots de passe sans limite de
@@ -55,10 +55,38 @@ quel point le contenu se compresse.
 - Rien n'est déchiffré ni écrit avant la vérification du MAC global de tout le
   fichier. Il est revérifié pendant le déchiffrement.
 - Une sortie existante n'est jamais remplacée sans demande explicite.
-- Avec la suppression de l'original, il est gardé si le fichier chiffré ne la restitue pas.
+- Une suppression automatique ne touche que des fichiers entièrement comparés et
+  toujours verrouillés. Sinon, tout est gardé (voir ci-dessous).
 - Une annulation suit le même chemin qu'une erreur : la sortie incomplète est
   supprimée et l'original gardé. Une suppression commencée va jusqu'au bout.
 - Un élément illisible dans un dossier provoque une erreur : il n'est pas ignoré.
+
+## Perte de données pendant une suppression automatique
+
+Un fichier peut changer entre son contrôle et sa destruction. Cela arrive sans
+attaquant : un document enregistré, une synchronisation, un antivirus.
+
+| Événement | Windows | Linux et macOS |
+|---|---|---|
+| Fichier modifié ou remplacé après sa lecture | Bloqué par le verrou | Suppression désactivée |
+| Fichier ajouté au dossier | Gardé, avec son dossier | Suppression désactivée |
+| Fichier chiffré remplacé ou supprimé | Bloqué par le verrou | Suppression désactivée |
+| Lien ou fichier à plusieurs noms | Refusé | Refusé, aussi par **Supprimer** |
+| Disque réseau | Refusé | Suppression désactivée |
+
+Un contrôle ponctuel ne supprime jamais entièrement ce type de course. Restent
+possibles, même sous Windows :
+
+- un second nom (lien physique) créé juste avant l'écrasement, qui perdrait son
+  contenu ;
+- un fichier placé sous le nom aléatoire, entre le dernier contrôle et la suppression ;
+- une écriture par une projection en mémoire déjà ouverte, un pilote ou un
+  administrateur ;
+- un système de fichiers qui ne respecte pas les verrous de Windows.
+
+Les deux premiers demandent un programme hostile, qui a déjà le droit d'écrire dans le
+dossier. **Supprimer**, demandé explicitement, détruit la version présente à cet
+instant : sous Linux, une modification simultanée est perdue avec elle.
 
 ## Risques connus et acceptés
 
@@ -68,6 +96,9 @@ quel point le contenu se compresse.
 | Sortie en clair incomplète après un arrêt brutal | Le programme ne peut plus la supprimer lui-même |
 | `reed-solomon` sans nouvelle version depuis 2018 | Il ne traite aucun secret, et l'AEAD contrôle son résultat. Le remplacer demande de garder le même encodage |
 | Un fichier piégé peut encore demander 1 Gio et quelques secondes de calcul | C'est le coût du mode paranoïaque et du déni plausible |
+| Plusieurs fenêtres ouvertes additionnent leur mémoire | Chacune reste limitée à 1 Gio sans accord explicite. Une même fenêtre ne lance qu'une opération à la fois |
+| Annuler n'arrête pas un calcul Argon2id en cours | La crate `argon2` ne le permet pas. Le calcul reste borné, mais peut être long pour un fichier très coûteux accepté |
+| Linux peut arrêter le programme si la mémoire manque vraiment | Le système accepte la demande avant de manquer de mémoire. La sortie n'est pas encore créée à ce moment |
 | L'utilisateur peut baisser les réglages Argon2id | Choix explicite, jamais fait par défaut |
 | Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 31 décembre 2026 |
 | Fuzzing partiel | Le déni plausible, les fichiers de plusieurs blocs et les liens symboliques hors Windows ne sont pas couverts (voir `technologie.md`) |

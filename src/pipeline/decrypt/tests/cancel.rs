@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::pipeline::encrypt::encrypt_dir;
-use crate::pipeline::verify_encrypted;
+use crate::pipeline::{verify_decrypted, verify_encrypted};
 use crate::util::{Cancel, is_cancelled};
 
 fn names(dir: &Path) -> Vec<String> {
@@ -45,7 +45,7 @@ fn cancelling_a_file_leaves_nothing_behind() {
         };
         cancel_everywhere(tmp.path(), |c| encrypt(&plain, &enc, &encryption(c), None));
         cancel_everywhere(tmp.path(), |c| {
-            verify_encrypted(&plain, &enc, &encryption(c))
+            verify_encrypted(&plain, &enc, &encryption(c)).map(drop)
         });
         cancel_everywhere(tmp.path(), |cancel| {
             let config = DecryptConfig {
@@ -55,6 +55,13 @@ fn cancelling_a_file_leaves_nothing_behind() {
             decrypt(&enc, &out, &config, None).map(drop)
         });
         assert_eq!(fs::read(&out).unwrap(), data);
+        cancel_everywhere(tmp.path(), |cancel| {
+            let config = DecryptConfig {
+                cancel,
+                ..dec_cfg()
+            };
+            verify_decrypted(&out, &enc, &config).map(drop)
+        });
     }
 }
 

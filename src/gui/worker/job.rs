@@ -15,7 +15,8 @@ use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::output::{encrypted_path, ensure_available, is_encrypted};
 use cryptfile::pipeline::{
-    EncryptConfig, encrypt, encrypt_dir, ensure_keyfiles_outside, verify_encrypted,
+    EncryptConfig, Verified, encrypt, encrypt_dir, ensure_can_delete, ensure_keyfiles_outside,
+    verify_encrypted,
 };
 use cryptfile::util::{
     Cancel, Cancelled, Leftover, is_cancelled, list_files, remove_empty_tree, secure_delete,
@@ -79,7 +80,7 @@ impl Job {
     }
 
     /// Vérifie `output` avant la suppression de `source`.
-    pub(super) fn verify(source: &Path, output: &Path, config: &EncryptConfig) -> Result<()> {
+    pub(super) fn verify(source: &Path, output: &Path, config: &EncryptConfig) -> Result<Verified> {
         let result = verify_encrypted(source, output, config);
         if result.as_ref().is_err_and(is_cancelled) {
             let text = format!(
@@ -89,6 +90,22 @@ impl Job {
             return Err(Leftover(text).into());
         }
         result
+    }
+
+    /// Supprime `source`, vérifiée, sans toucher à ce qui a changé depuis.
+    pub(super) fn delete_source(
+        source: &Path,
+        output: &Path,
+        config: &EncryptConfig,
+    ) -> Result<()> {
+        Self::verify(source, output, config)?
+            .delete_source()
+            .with_context(|| {
+                format!(
+                    "« {} » est complet, mais l'original n'est pas entièrement supprimé",
+                    name(output)
+                )
+            })
     }
 
     fn output(&self) -> Result<PathBuf> {
@@ -129,7 +146,7 @@ impl Job {
     fn encrypt_whole(&self, pb: &ProgressBar) -> Result<String> {
         let path = &self.path;
         let config = self.encrypt_config();
-        self.check_keyfiles()?;
+        self.check_deletion()?;
         let output = self.output()?;
 
         if path.is_dir() {
@@ -142,23 +159,14 @@ impl Job {
         }
         if self.options.shred_after {
             // Une fois commencée, la suppression n'est plus annulable.
-            Self::verify(path, &output, &config)?;
-            if path.is_dir() {
-                for file in list_files(path)? {
-                    secure_delete(&file)?;
-                }
-                std::fs::remove_dir_all(path)
-                    .with_context(|| format!("Suppression du dossier : {}", path.display()))?;
-            } else {
-                secure_delete(path)?;
-            }
+            Self::delete_source(path, &output, &config)?;
         }
         Ok(format!("Chiffré : {}", name(&output)))
     }
 
     /// Chiffre chaque fichier du dossier séparément, sur place.
     fn encrypt_each(&self, pb: &ProgressBar) -> Result<String> {
-        self.check_keyfiles()?;
+        self.check_deletion()?;
         let config = self.encrypt_config();
         let mut files = list_files(&self.path)?;
         files.retain(|f| !is_encrypted(f));
@@ -184,15 +192,16 @@ impl Job {
         let output = encrypted_path(file);
         encrypt(file, &output, config, None)?;
         if self.options.shred_after {
-            Self::verify(file, &output, config)?;
-            secure_delete(file)?;
+            Self::delete_source(file, &output, config)?;
         }
         Ok(())
     }
 
-    /// Refuse de supprimer un keyfile avec l'original.
-    fn check_keyfiles(&self) -> Result<()> {
+    /// Refuse, avant de commencer, une suppression risquée : système sans verrou,
+    /// disque réseau, ou keyfile supprimé avec l'original.
+    fn check_deletion(&self) -> Result<()> {
         if self.options.shred_after {
+            ensure_can_delete(&self.path)?;
             ensure_keyfiles_outside(&self.path, &self.options.keyfiles)?;
         }
         Ok(())

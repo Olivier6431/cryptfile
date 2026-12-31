@@ -61,7 +61,8 @@ fn overwrite_random_changes_content() {
     let tmp = TempDir::new().unwrap();
     let original = vec![0xABu8; 4096];
     let f = make_file(&tmp, "test.bin", &original);
-    overwrite_random(&f, 4096, None).unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&f).unwrap();
+    overwrite_random(&file, 4096, None).unwrap();
     let after = fs::read(&f).unwrap();
     assert_eq!(after.len(), original.len()); // Taille inchangée.
     // Avec 4096 octets aléatoires, la probabilité que tout soit 0xAB est 256^-4096.
@@ -75,7 +76,8 @@ fn overwrite_random_changes_content() {
 fn truncate_sets_size_to_zero() {
     let tmp = TempDir::new().unwrap();
     let f = make_file(&tmp, "test.bin", b"some content");
-    truncate_to_zero(&f).unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&f).unwrap();
+    truncate_to_zero(&file).unwrap();
     assert_eq!(fs::metadata(&f).unwrap().len(), 0);
     assert!(f.exists()); // Toujours présent, juste vide.
 }

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use eframe::egui;
 
+use cryptfile::pipeline::CAN_DELETE_VERIFIED;
+
 use crate::app::{Action, App};
 
 // Chaque booléen est une case à cocher, indépendante des autres.
@@ -44,10 +46,7 @@ impl App {
                     self.ui_keyfiles(ui);
                 });
                 ui.add_space(4.0);
-                ui.checkbox(
-                    &mut self.options.shred_after,
-                    "Supprimer les originaux une fois le résultat vérifié",
-                );
+                self.ui_shred_after(ui, "Supprimer les originaux une fois le résultat vérifié");
             }
             Action::Decrypt => {
                 if self.selection.needs_keyfile() {
@@ -62,10 +61,7 @@ impl App {
                     ui.collapsing("J'ai utilisé un fichier-clé", |ui| self.ui_keyfiles(ui));
                 }
                 ui.add_space(4.0);
-                ui.checkbox(
-                    &mut self.options.shred_after,
-                    "Supprimer les fichiers chiffrés ensuite",
-                );
+                self.ui_shred_after(ui, "Supprimer les fichiers chiffrés une fois vérifiés");
                 if self.heavy {
                     self.ui_heavy(ui);
                 }
@@ -80,6 +76,13 @@ impl App {
                     "Sur un SSD, d'anciennes copies peuvent rester récupérables.",
                 );
             }
+        }
+    }
+
+    /// Absent là où un fichier modifié au dernier moment pourrait être perdu.
+    fn ui_shred_after(&mut self, ui: &mut egui::Ui, label: &str) {
+        if CAN_DELETE_VERIFIED {
+            ui.checkbox(&mut self.options.shred_after, label);
         }
     }
 

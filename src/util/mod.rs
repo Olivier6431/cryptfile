@@ -1,4 +1,6 @@
 mod cancel;
+mod identity;
+pub(crate) mod locked_file;
 pub mod secure_delete;
 
 pub use cancel::{Cancel, Cancelled, Leftover, is_cancelled};
@@ -48,39 +50,13 @@ pub(crate) fn write_random(
 /// doit être ouvert en écriture car sous Windows `FlushFileBuffers` refuse un
 /// handle en lecture seule (`ERROR_ACCESS_DENIED`).
 ///
-/// Best-effort : une erreur d'ouverture (fichier absent) est ignorée, la
-/// donnée ayant déjà été écrite via les buffers applicatifs.
-///
 /// # Errors
 ///
-/// Échoue si le fichier ne peut pas être ouvert en écriture ou synchronisé.
+/// Échoue si le fichier est absent, ou ne peut pas être ouvert en écriture ou
+/// synchronisé.
 pub fn fsync_path(path: &Path) -> std::io::Result<()> {
-    match std::fs::OpenOptions::new().write(true).open(path) {
-        Ok(f) => f.sync_all(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-
-/// Synchronise `path` sur le disque, ou tous les fichiers qu'il contient.
-///
-/// À appeler avant de supprimer le fichier chiffré d'où `path` est issu.
-///
-/// # Errors
-///
-/// Échoue si un élément est illisible ou ne peut pas être synchronisé.
-pub fn fsync_tree(path: &Path) -> std::io::Result<()> {
-    for entry in walkdir::WalkDir::new(path) {
-        let entry = entry?;
-        if entry.file_type().is_file() {
-            match fsync_path(entry.path()) {
-                // Fichier en lecture seule : Windows refuse de le synchroniser.
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {}
-                other => other?,
-            }
-        }
-    }
-    Ok(())
+    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    file.sync_all()
 }
 
 /// Liste les fichiers de `dir` et de ses sous-dossiers.
@@ -119,6 +95,15 @@ mod tests {
                 assert!(!rest.starts_with(&first[..32]) || rest.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn missing_file_is_not_reported_as_synchronised() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("a");
+        assert!(fsync_path(&path).is_err());
+        std::fs::write(&path, b"a").unwrap();
+        fsync_path(&path).unwrap();
     }
 
     #[test]

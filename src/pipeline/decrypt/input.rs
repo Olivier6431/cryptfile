@@ -31,16 +31,16 @@ impl Input {
     pub(in crate::pipeline) fn open(path: &Path, config: &DecryptConfig) -> Result<Self> {
         let file = File::open(path)
             .with_context(|| format!("Impossible d'ouvrir : {}", path.display()))?;
+        Self::from_file(file, config)
+    }
+
+    /// Lit un fichier déjà ouvert, depuis son début, et détecte son format.
+    pub(in crate::pipeline) fn from_file(mut file: File, config: &DecryptConfig) -> Result<Self> {
+        let recognisable = has_magic(&mut file)?;
         let file_size = file.metadata().context("Lecture des métadonnées")?.len();
         let mut reader = BufReader::new(file);
 
-        let mut prefix = [0u8; MAGIC.len()];
-        reader
-            .read_exact(&mut prefix)
-            .with_context(|| format!("Fichier trop court : {}", path.display()))?;
-        reader.rewind().context("Retour au début du fichier")?;
-
-        let mut input = if prefix == MAGIC {
+        let mut input = if recognisable {
             let size = size_without_padding(&mut reader, file_size)?;
             Self {
                 source: Source::Clear(reader),
@@ -83,6 +83,17 @@ impl Read for Input {
             Source::Deniable(reader) => reader.read(buf),
         }
     }
+}
+
+/// Vrai si `file` commence comme un fichier cryptfile, donc sans déni plausible.
+///
+/// Revient au début du fichier.
+pub(in crate::pipeline) fn has_magic(file: &mut File) -> Result<bool> {
+    let mut prefix = [0u8; MAGIC.len()];
+    file.rewind().context("Retour au début du fichier")?;
+    file.read_exact(&mut prefix).context("Fichier trop court")?;
+    file.rewind().context("Retour au début du fichier")?;
+    Ok(prefix == MAGIC)
 }
 
 /// Options inscrites dans l'en-tête de `path`, sans mot de passe.

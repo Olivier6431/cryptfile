@@ -19,7 +19,12 @@ use crate::options::Options;
 use job::{HeavyFiles, Job};
 
 impl App {
+    /// Lance l'opération choisie, sauf si une autre est déjà en cours : deux calculs
+    /// d'Argon2id à la fois doubleraient la mémoire utilisée.
     pub(super) fn launch_worker(&mut self) {
+        if self.worker.is_some() {
+            return;
+        }
         let paths: Vec<PathBuf> = self.selection.paths().map(Path::to_path_buf).collect();
         if paths.is_empty() {
             return;

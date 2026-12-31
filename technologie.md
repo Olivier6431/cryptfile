@@ -101,9 +101,17 @@ Les réglages sont lus dans l'en-tête avant toute authentification : un fichier
 pourrait épuiser la mémoire. Au-delà du coût du mode paranoïaque (1 Gio, ou 8 Gio en
 mémoire × passes), le fichier est donc refusé avant ce calcul, sauf accord explicite.
 Avec le déni plausible, ouvrir l'enveloppe pour lire ces réglages utilise déjà 1 Gio.
-Dans un dossier, tous les fichiers refusés sont nommés avant de commencer. L'accord garde lisibles les fichiers de l'ancienne ligne de commande,
-qui permettait plus. Au-delà de 4 Gio ou 64 passes, le refus est définitif
-(`src/crypto/cost.rs`).
+Dans un dossier, les fichiers refusés sont nommés avant de commencer, sauf ceux en
+déni plausible, refusés à leur tour. L'accord garde lisibles les fichiers de
+l'ancienne ligne de commande, qui permettait plus. Au-delà de 4 Gio, 64 passes ou un
+parallélisme de 64, le refus est définitif (`src/crypto/cost.rs` et `kdf.rs`).
+
+- **Parallélisme** : il n'ajoute aucun coût, car le calcul utilise un seul cœur.
+  Activer l'option `parallel` de la crate `argon2` demanderait de revoir ce contrôle.
+- **Mémoire insuffisante** : l'opération échoue sans rien laisser
+  (`tests/memory_shortage.rs`). Sous Linux, le système peut toutefois accepter la
+  demande, puis arrêter le programme.
+- **Une opération à la fois** : une fenêtre ne lance jamais deux calculs ensemble.
 
 ### Enveloppe du déni plausible
 
@@ -172,9 +180,22 @@ déjà : il peut contenir d'autres fichiers.
 
 ### Vérification avant suppression
 
-Si la suppression de l'original est demandée au chiffrement, le fichier chiffré est relu, déchiffré en mémoire et comparé à la source par une empreinte
-BLAKE3. Pour un dossier, un fichier absent de l'archive bloque aussi la
-suppression, tout comme un keyfile placé dans la source.
+Avant de supprimer l'original ou le fichier chiffré, `src/pipeline/verify.rs` les
+compare. Il exige les réglages Argon2id, options et commentaire choisis au
+chiffrement, puis le même contenu, par empreinte BLAKE3. Un dossier doit avoir
+exactement les mêmes éléments, sans lien ni doublon, et ne contenir aucun keyfile.
+
+Le résultat, `Verified`, garde ces fichiers ouverts et ne permet de supprimer qu'eux.
+
+**Sous Windows**, chaque fichier est ouvert en refusant aux autres programmes de
+l'écrire, le renommer ou le supprimer (`src/util/locked_file.rs`), et l'écrasement
+passe par ce même fichier ouvert. Le système ne retire un fichier que par son nom, une
+fois le verrou rendu : le fichier vidé est donc renommé au hasard, et son identité
+(lue par `winapi-util`, sans `unsafe` ici) recontrôlée juste avant.
+
+**Sous Linux et macOS**, il n'y a pas de verrou obligatoire. La suppression
+automatique y est désactivée, comme sur un disque réseau (voir
+[modele-de-menace.md](modele-de-menace.md)).
 
 Cela ajoute un calcul Argon2id et une lecture complète. La relecture peut venir du
 cache du système : un défaut physique du disque peut échapper au contrôle.
@@ -219,7 +240,7 @@ src/
 ├── crypto/       chiffrement, clés, keyfiles, enveloppe déniable
 ├── format/       en-tête et Reed-Solomon
 ├── pipeline/     chiffrement, déchiffrement, archivage, vérification, sorties
-└── util/         suppression, synchronisation et annulation
+└── util/         verrouillage, suppression, synchronisation et annulation
 ```
 
 `tests/fixtures/` contient des fichiers créés par d'anciennes versions, pour

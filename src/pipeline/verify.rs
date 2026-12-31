@@ -1,41 +1,93 @@
-//! Vérification d'un fichier chiffré avant la suppression de sa source.
+//! Vérification d'un fichier chiffré, avant de supprimer son original ou lui-même.
 //!
 //! Le fichier chiffré est relu et déchiffré avec le mot de passe et les
-//! keyfiles, puis comparé à la source. Rien n'est écrit en clair sur le disque.
+//! keyfiles, puis comparé au contenu en clair. Rien n'est écrit sur le disque.
+//!
+//! Le résultat, [`Verified`], garde ouverts les fichiers comparés : lui seul permet
+//! de les supprimer, et il ne supprime qu'eux.
 //!
 //! Limite : le système peut servir la relecture depuis son cache. Un défaut
 //! physique du disque peut donc échapper à ce contrôle.
 
-use std::collections::HashSet;
-use std::fs::{self, File};
+mod compare;
+mod verified;
+
+use std::fs;
 use std::io::{BufReader, Read};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use flate2::read::GzDecoder;
 
-use super::decrypt::{self, DecryptConfig, chunks::decrypt_chunks, input::Input};
+use super::decrypt::input::{self, Input};
+use super::decrypt::{self, DecryptConfig, chunks::decrypt_chunks};
 use super::encrypt::EncryptConfig;
 use crate::crypto::cost;
-use crate::format::header::Flags;
+use crate::crypto::kdf::SubKeys;
+use crate::format::header::{Flags, Header};
 use crate::util::Cancel;
+use crate::util::locked_file::LockedFile;
+
+use compare::{Contents, compare_archive};
+pub use verified::{CAN_DELETE_VERIFIED, Verified, ensure_can_delete};
 
 /// Vérifie que `encrypted` restitue exactement `source` (fichier ou dossier).
 ///
 /// À appeler avant de supprimer `source`. `config` est la configuration
-/// utilisée pour chiffrer.
+/// utilisée pour chiffrer : un fichier qui a d'autres options ou d'autres
+/// réglages Argon2id est refusé, même si son contenu est identique.
 ///
 /// # Errors
 ///
-/// Échoue si le fichier ne s'ouvre pas, est déjà abîmé ou diffère de `source`, ou si
-/// l'opération est annulée.
-pub fn verify_encrypted(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> {
-    check(source, encrypted, config).with_context(|| {
-        format!(
-            "Vérification échouée, original conservé : {}",
-            source.display()
-        )
-    })
+/// Échoue si le fichier ne s'ouvre pas, est déjà abîmé, n'a pas les réglages de
+/// `config` ou diffère de `source`, si un des fichiers est utilisé par un autre
+/// programme, ou si l'opération est annulée.
+pub fn verify_encrypted(
+    source: &Path,
+    encrypted: &Path,
+    config: &EncryptConfig,
+) -> Result<Verified> {
+    let decryption = DecryptConfig {
+        password: config.password.clone(),
+        keyfiles: config.keyfiles.clone(),
+        keyfile_ordered: config.keyfile_ordered,
+        overwrite: false,
+        // Sans danger : les réglages du fichier doivent être exactement ceux-ci.
+        allow_heavy: cost::ensure_usual(&config.kdf_params).is_err(),
+        cancel: config.cancel.clone(),
+    };
+    ensure_keyfiles_outside(source, &config.keyfiles)
+        .and_then(|()| check(source, encrypted, &decryption, Some(config)))
+        .with_context(|| {
+            format!(
+                "Vérification échouée, original conservé : {}",
+                source.display()
+            )
+        })
+}
+
+/// Vérifie que `output` est exactement le contenu de `encrypted`.
+///
+/// À appeler avant de supprimer `encrypted`. Contrairement à [`verify_encrypted`],
+/// accepte un fichier chiffré abîmé mais réparé : c'est `output` qui sera gardé.
+///
+/// # Errors
+///
+/// Échoue si `encrypted` ne s'ouvre pas ou diffère de `output`, si un des fichiers
+/// est utilisé par un autre programme, ou si l'opération est annulée.
+pub fn verify_decrypted(
+    output: &Path,
+    encrypted: &Path,
+    config: &DecryptConfig,
+) -> Result<Verified> {
+    ensure_keyfiles_outside(encrypted, &config.keyfiles)
+        .and_then(|()| check(output, encrypted, config, None))
+        .with_context(|| {
+            format!(
+                "Vérification échouée, fichier chiffré conservé : {}",
+                encrypted.display()
+            )
+        })
 }
 
 /// Refuse de supprimer `source` si elle contient un des keyfiles.
@@ -60,86 +112,76 @@ pub fn ensure_keyfiles_outside(source: &Path, keyfiles: &[PathBuf]) -> Result<()
     Ok(())
 }
 
-fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> {
-    ensure_keyfiles_outside(source, &config.keyfiles)?;
-    let cancel = &config.cancel;
-    let config = DecryptConfig {
-        password: config.password.clone(),
-        keyfiles: config.keyfiles.clone(),
-        keyfile_ordered: config.keyfile_ordered,
-        overwrite: false,
-        // Seulement si le chiffrement l'a demandé : le fichier a pu être remplacé.
-        allow_heavy: cost::ensure_usual(&config.kdf_params).is_err(),
-        cancel: cancel.clone(),
-    };
-
-    let mut reader = Input::open(encrypted, &config)?;
-    let size = reader.size();
-    let (header, chunks_len, repaired) = decrypt::read_header(&mut reader, size)?;
-    let subkeys = decrypt::derive_subkeys(&header, &config)?;
-    let compressed = header.flags.contains(Flags::COMPRESSED);
-
-    if !header.flags.contains(Flags::ARCHIVE) {
-        let mut found = blake3::Hasher::new();
-        let repaired_chunks = if compressed {
-            let mut gz = flate2::write::GzDecoder::new(&mut found);
-            let repaired_chunks =
-                decrypt_chunks(&mut reader, &mut gz, chunks_len, &header, &subkeys, cancel)?;
-            gz.finish().context("Décompression gzip échouée")?;
-            repaired_chunks
-        } else {
-            decrypt_chunks(
-                &mut reader,
-                &mut found,
-                chunks_len,
-                &header,
-                &subkeys,
-                cancel,
-            )?
-        };
-        let mut expected = blake3::Hasher::new();
-        let file =
-            File::open(source).with_context(|| format!("Ouverture de : {}", source.display()))?;
-        expected
-            .update_reader(cancel.reader(file))
-            .context("Relecture de la source")?;
-        // L'égalité de `blake3::Hash` est à temps constant.
+/// Compare `encrypted` à `plain`. `expected` : réglages imposés au fichier chiffré.
+fn check(
+    plain: &Path,
+    encrypted: &Path,
+    config: &DecryptConfig,
+    expected: Option<&EncryptConfig>,
+) -> Result<Verified> {
+    // Verrouillé avant toute lecture, et jusqu'à la fin de la suppression.
+    let encrypted = LockedFile::open(encrypted)?;
+    let mut file = encrypted
+        .file()
+        .try_clone()
+        .context("Relecture du fichier chiffré")?;
+    if let Some(expected) = expected {
+        // Avant d'essayer une enveloppe, coûteuse, qui n'a pas été demandée.
         anyhow::ensure!(
-            found.finalize() == expected.finalize(),
-            "Le contenu chiffré diffère de la source"
+            input::has_magic(&mut file)? != expected.deniable,
+            UNEXPECTED_SETTINGS
         );
-        return ensure_intact(repaired.saturating_add(repaired_chunks));
     }
 
-    // Dossier : le tar déchiffré passe par un pipe, sans toucher le disque.
-    let (mut pipe_reader, pipe_writer) = std::io::pipe().context("Création du pipe tar")?;
-    std::thread::scope(|scope| {
-        let decryption = scope.spawn(|| {
-            decrypt_chunks(
-                &mut reader,
-                pipe_writer,
-                chunks_len,
-                &header,
-                &subkeys,
-                cancel,
-            )
-        });
-        let buffered = BufReader::new(&mut pipe_reader);
-        let comparison = if compressed {
-            compare_archive(GzDecoder::new(buffered), source, cancel)
-        } else {
-            compare_archive(buffered, source, cancel)
-        };
-        // Vider le pipe, même après une différence : le déchiffrement va ainsi
-        // jusqu'au MAC global, et son erreur éventuelle est la vraie cause.
-        let drained = std::io::copy(&mut pipe_reader, &mut std::io::sink());
-        let repaired_chunks = decryption
-            .join()
-            .map_err(|_| anyhow::anyhow!("Panic du thread de déchiffrement"))??;
-        drained.context("Lecture de l'archive déchiffrée")?;
-        comparison?;
-        ensure_intact(repaired.saturating_add(repaired_chunks))
-    })
+    let mut reader = Input::from_file(file, config)?;
+    let size = reader.size();
+    let (header, chunks_len, repaired) = decrypt::read_header(&mut reader, size)?;
+    // Un lien n'est pas suivi : il n'est ni l'un ni l'autre, et sera refusé.
+    let is_dir = fs::symlink_metadata(plain)
+        .with_context(|| format!("Impossible d'accéder à : {}", plain.display()))?
+        .is_dir();
+    if let Some(expected) = expected {
+        ensure_expected(&header, is_dir, expected)?;
+    }
+    anyhow::ensure!(
+        header.flags.contains(Flags::ARCHIVE) == is_dir,
+        "Le fichier chiffré et « {} » ne sont pas du même type (fichier ou dossier)",
+        plain.display()
+    );
+    let subkeys = decrypt::derive_subkeys(&header, config)?;
+    let mut stream = Stream {
+        reader,
+        chunks_len,
+        header,
+        subkeys,
+        cancel: &config.cancel,
+    };
+
+    let (contents, repaired_chunks) = if is_dir {
+        stream.compare_dir(plain)?
+    } else {
+        stream.compare_file(plain)?
+    };
+    if expected.is_some() {
+        ensure_intact(repaired.saturating_add(repaired_chunks))?;
+    }
+    Ok(Verified::new(plain, contents, encrypted))
+}
+
+const UNEXPECTED_SETTINGS: &str = "Le fichier chiffré n'a pas les réglages choisis : \
+                                   il a été remplacé ou modifié";
+
+/// Refuse un en-tête différent de celui que `expected` produit, avant tout calcul.
+fn ensure_expected(header: &Header, is_dir: bool, expected: &EncryptConfig) -> Result<()> {
+    let mut flags = expected.flags;
+    flags.set(Flags::ARCHIVE, is_dir);
+    anyhow::ensure!(
+        header.kdf_params() == expected.kdf_params
+            && header.flags == flags
+            && header.comment == expected.comment,
+        UNEXPECTED_SETTINGS
+    );
+    Ok(())
 }
 
 /// Un fichier qui vient d'être écrit ne devrait pas être déjà abîmé.
@@ -151,50 +193,83 @@ fn ensure_intact(repaired: usize) -> Result<()> {
     Ok(())
 }
 
-/// Compare une archive tar au dossier `dir`, dans les deux sens.
-fn compare_archive(reader: impl Read, dir: &Path, cancel: &Cancel) -> Result<()> {
-    let mut archived = HashSet::new();
-    let mut archive = tar::Archive::new(reader);
-    for entry in archive.entries().context("Lecture de l'archive")? {
-        let entry = entry.context("Lecture de l'archive")?;
-        let relative: PathBuf = entry
-            .path()
-            .context("Chemin invalide dans l'archive")?
-            .components()
-            .filter(|c| !matches!(c, Component::CurDir))
-            .collect();
-        let path = dir.join(&relative);
-        let same = if entry.header().entry_type().is_dir() {
-            path.is_dir()
-        } else {
-            let file =
-                File::open(&path).with_context(|| format!("Ouverture de : {}", path.display()))?;
-            same_content(entry, cancel.reader(file))?
-        };
-        anyhow::ensure!(same, "Diffère de l'archive : {}", path.display());
-        archived.insert(relative);
-    }
-
-    // Un élément absent de l'archive serait perdu à la suppression du dossier.
-    for entry in walkdir::WalkDir::new(dir).min_depth(1) {
-        let entry = entry.context("Parcours du dossier source")?;
-        let relative = entry.path().strip_prefix(dir)?;
-        anyhow::ensure!(
-            archived.contains(relative),
-            "Absent de l'archive : {}",
-            entry.path().display()
-        );
-    }
-    Ok(())
+/// Contenu chiffré, prêt à être déchiffré en mémoire.
+struct Stream<'a> {
+    reader: Input,
+    chunks_len: u64,
+    header: Header,
+    subkeys: SubKeys,
+    cancel: &'a Cancel,
 }
 
-fn same_content(a: impl Read, b: impl Read) -> Result<bool> {
-    let mut hashes = [blake3::Hasher::new(), blake3::Hasher::new()];
-    hashes[0].update_reader(a).context("Lecture de l'archive")?;
-    hashes[1]
-        .update_reader(b)
-        .context("Relecture de la source")?;
-    Ok(hashes[0].finalize() == hashes[1].finalize())
+impl Stream<'_> {
+    /// Déchiffre tout vers `output`, et retourne le nombre de blocs réparés.
+    fn decrypt_to(&mut self, output: impl std::io::Write) -> Result<usize> {
+        decrypt_chunks(
+            &mut self.reader,
+            output,
+            self.chunks_len,
+            &self.header,
+            &self.subkeys,
+            self.cancel,
+        )
+    }
+
+    fn compressed(&self) -> bool {
+        self.header.flags.contains(Flags::COMPRESSED)
+    }
+
+    fn compare_file(&mut self, plain: &Path) -> Result<(Contents, usize)> {
+        let locked = LockedFile::open(plain)?;
+        let mut found = blake3::Hasher::new();
+        let repaired = if self.compressed() {
+            let mut gz = flate2::write::GzDecoder::new(&mut found);
+            let repaired = self.decrypt_to(&mut gz)?;
+            gz.finish().context("Décompression gzip échouée")?;
+            repaired
+        } else {
+            self.decrypt_to(&mut found)?
+        };
+        let mut expected = blake3::Hasher::new();
+        expected
+            .update_reader(self.cancel.reader(locked.file()))
+            .context("Relecture du fichier en clair")?;
+        // L'égalité de `blake3::Hash` est à temps constant.
+        anyhow::ensure!(
+            found.finalize() == expected.finalize(),
+            "Le contenu chiffré diffère de : {}",
+            plain.display()
+        );
+        let contents = Contents {
+            files: vec![locked],
+            dirs: Vec::new(),
+        };
+        Ok((contents, repaired))
+    }
+
+    /// Le tar déchiffré passe par un pipe, sans toucher le disque.
+    fn compare_dir(&mut self, plain: &Path) -> Result<(Contents, usize)> {
+        let (mut pipe_reader, pipe_writer) = std::io::pipe().context("Création du pipe tar")?;
+        let (compressed, cancel) = (self.compressed(), self.cancel);
+        std::thread::scope(|scope| {
+            let decryption = scope.spawn(|| self.decrypt_to(pipe_writer));
+            let buffered = BufReader::new(&mut pipe_reader);
+            let tar: Box<dyn Read> = if compressed {
+                Box::new(GzDecoder::new(buffered))
+            } else {
+                Box::new(buffered)
+            };
+            let comparison = compare_archive(tar, plain, cancel);
+            // Vider le pipe, même après une différence : le déchiffrement va ainsi
+            // jusqu'au MAC global, et son erreur éventuelle est la vraie cause.
+            let drained = std::io::copy(&mut pipe_reader, &mut std::io::sink());
+            let repaired = decryption
+                .join()
+                .map_err(|_| anyhow::anyhow!("Panic du thread de déchiffrement"))??;
+            drained.context("Lecture de l'archive déchiffrée")?;
+            Ok((comparison?, repaired))
+        })
+    }
 }
 
 #[cfg(test)]

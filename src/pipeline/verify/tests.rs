@@ -1,5 +1,10 @@
+mod deletion;
+mod races;
+mod settings;
+
 use super::*;
 use crate::crypto::kdf::KdfParams;
+use crate::format::header::Header;
 use crate::pipeline::encrypt::{encrypt, encrypt_dir};
 use tempfile::TempDir;
 use zeroize::Zeroizing;
@@ -150,5 +155,33 @@ fn heavy_kdf_is_refused_unless_encryption_asked_for_it() {
 
     verify_encrypted(&source, &enc, &heavy).unwrap();
     let error = verify_encrypted(&source, &enc, &config(Flags::empty())).unwrap_err();
-    assert!(error.is::<cost::HeavyKdf>(), "{error:#}");
+    assert!(
+        format!("{error:#}").contains("réglages choisis"),
+        "{error:#}"
+    );
+}
+
+/// Le fichier chiffré a pu être remplacé juste avant la vérification.
+#[test]
+fn replaced_output_that_costs_too_much_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let (source, enc) = (tmp.path().join("a"), tmp.path().join("a.crypt"));
+    fs::write(&source, b"secret").unwrap();
+    let config = config(Flags::empty());
+    encrypt(&source, &enc, &config, None).unwrap();
+    verify_encrypted(&source, &enc, &config).unwrap();
+
+    let bytes = fs::read(&enc).unwrap();
+    let mut header = Header::read_from(&mut &bytes[..]).unwrap();
+    let body = header.encoded_size();
+    header.argon2_mem_kib = KdfParams::paranoid().memory_kib + 8;
+    let mut forged = header.to_bytes_encoded().unwrap();
+    forged.extend_from_slice(&bytes[body..]);
+    fs::write(&enc, forged).unwrap();
+
+    let error = verify_encrypted(&source, &enc, &config).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("réglages choisis"),
+        "{error:#}"
+    );
 }

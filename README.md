@@ -76,7 +76,8 @@ suppression a commencé est supprimé jusqu'au bout.
 **Supprimer** écrase chaque fichier une fois avec des données aléatoires, le
 renomme, puis le supprime, même s'il est en lecture seule. Pour un dossier, les
 sous-dossiers et le dossier lui-même disparaissent aussi. Un fichier bloqué n'arrête
-pas les autres.
+pas les autres. Un lien, ou un fichier qui a plusieurs noms (lien physique), est
+refusé : l'écraser détruirait aussi un autre fichier.
 
 C'est irréversible, et peu efficace sur SSD : voir les
 [limites connues](#limites-connues).
@@ -95,9 +96,23 @@ Au chiffrement, elles sont dans **Options avancées**. Aucune n'est nécessaire.
 | Rendre méconnaissable | Déni plausible : semblable à des octets aléatoires |
 | Fichier-clé | Fichier exigé en plus du mot de passe |
 
-**Supprimer les originaux** n'agit qu'après avoir vérifié que le fichier chiffré le
-restitue. Toute suppression demande une confirmation et ne remplace pas une
-sauvegarde.
+### Supprimer automatiquement (Windows seulement)
+
+**Supprimer les originaux** relit le fichier chiffré et compare tout son contenu.
+**Supprimer les fichiers chiffrés** fait de même avec les fichiers déchiffrés.
+
+- Pendant ce temps, les autres programmes peuvent lire vos fichiers, mais pas les
+  modifier. Un fichier ouvert dans un autre logiciel peut donc bloquer la
+  suppression : fermez-le, puis recommencez.
+- Seuls les fichiers comparés sont supprimés. Un fichier ajouté entre-temps est
+  gardé, avec son dossier, et cryptfile vous prévient.
+- Au moindre doute avant la suppression, tout est gardé.
+- L'option est refusée sur un disque réseau, pour un lien et pour un dossier qui en
+  contient.
+- Elle n'existe pas sous Linux ni macOS, qui ne savent pas empêcher un autre
+  programme d'écrire. Vérifiez le résultat, puis utilisez **Supprimer**.
+
+Toute suppression demande une confirmation et ne remplace pas une sauvegarde.
 
 ### Fichier-clé
 
@@ -167,6 +182,12 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
   fichier est irrécupérable.
 - **Suppression non garantie sur SSD** : le disque peut conserver d'anciennes
   copies des données. Seul le chiffrement du disque protège vraiment.
+- **Suppression automatique** : sont perdus les droits d'accès, et les données
+  annexes que Windows attache parfois à un fichier (flux NTFS), car elles ne sont
+  pas chiffrées. Un programme qui modifie un fichier par la mémoire, sans le garder
+  ouvert, peut échapper au verrou.
+- **Arrêt brutal pendant une suppression** : le fichier en cours peut être détruit en
+  partie. Avec la suppression automatique, l'autre version est déjà vérifiée.
 - **Arrêt brutal pendant un déchiffrement** : il peut laisser en clair un fichier
   `.cryptfile-….tmp` à côté de la sortie, ou un dossier incomplet. Supprimez-les
   alors vous-même.

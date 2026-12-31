@@ -45,7 +45,7 @@ pub const MAX_ITERATIONS: u32 = 64;
 pub const MAX_PARALLELISM: u32 = 64;
 
 /// Réglages Argon2id, enregistrés en clair dans l'en-tête.
-#[derive(Debug, Clone, Zeroize)]
+#[derive(Debug, Clone, PartialEq, Eq, Zeroize)]
 pub struct KdfParams {
     /// Mémoire, en Kio.
     pub memory_kib: u32,

@@ -5,6 +5,7 @@ use std::path::Path;
 use super::*;
 use cryptfile::crypto::kdf::MAX_MEMORY_KIB;
 use cryptfile::format::header::Header;
+use cryptfile::pipeline::CAN_DELETE_VERIFIED;
 
 #[derive(Debug)]
 struct FakeFile(PathBuf);
@@ -205,13 +206,13 @@ fn one_failure_does_not_stop_the_others_and_can_be_retried() {
     let mut app = App::default();
     app.select(vec![a.clone(), b.clone(), c.clone()]);
     app.password.push_str("motdepasse");
-    app.options.shred_after = true;
+    app.options.shred_after = CAN_DELETE_VERIFIED;
 
     // `b` n'existe pas : seul son traitement échoue.
     let report = launch_and_wait(&mut app);
     assert_eq!((report.done.len(), report.failed.len()), (2, 1));
     assert!(report.failed[0].starts_with("b.txt : "));
-    assert!(!a.exists() && !c.exists());
+    assert_eq!([a.exists(), c.exists()], [!CAN_DELETE_VERIFIED; 2]);
     assert_eq!(paths(&app), [b.as_path()]);
     assert_eq!(*app.password, "motdepasse");
     show_frame(&mut app, &[]);
@@ -259,8 +260,10 @@ fn heavy_files_are_refused_until_the_user_agrees() {
     app.select(vec![dir.clone()]);
     app.password = Zeroizing::new("motdepasse".into());
     app.options.per_file = true;
-    app.options.shred_after = true;
     assert!(launch_and_wait(&mut app).is_success());
+    for file in ["a", "b", "0"] {
+        std::fs::remove_file(dir.join(file)).unwrap();
+    }
 
     let path = dir.join("b.crypt");
     for file in [&dir.join("a.crypt"), &path] {

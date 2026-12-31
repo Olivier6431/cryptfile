@@ -3,14 +3,14 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use indicatif::ProgressBar;
 use zeroize::Zeroizing;
 
 use cryptfile::pipeline::decrypt::ensure_usual_cost;
 use cryptfile::pipeline::output::{decrypted_path, ensure_available, is_encrypted};
-use cryptfile::pipeline::{DecryptConfig, decrypt};
-use cryptfile::util::{fsync_tree, list_files, secure_delete, to_u64};
+use cryptfile::pipeline::{DecryptConfig, decrypt, ensure_can_delete, verify_decrypted};
+use cryptfile::util::{Leftover, is_cancelled, list_files, to_u64};
 
 use super::Job;
 use crate::widgets::name;
@@ -35,6 +35,9 @@ impl std::error::Error for HeavyFiles {}
 
 impl Job {
     pub(super) fn decrypt_one(&self, path: &Path, output: &Path, pb: &ProgressBar) -> Result<()> {
+        if self.options.shred_after {
+            ensure_can_delete(path)?;
+        }
         let config = DecryptConfig {
             password: Zeroizing::new(self.password.as_bytes().to_vec()),
             keyfiles: self.options.keyfiles.clone(),
@@ -46,10 +49,36 @@ impl Job {
             self.repaired.borrow_mut().push(name(path));
         }
         if self.options.shred_after {
-            fsync_tree(output)?;
-            secure_delete(path)?;
+            Self::delete_encrypted(path, output, &config)?;
         }
         Ok(())
+    }
+
+    /// Supprime le fichier chiffré, après avoir relu et comparé la sortie.
+    pub(in crate::worker) fn delete_encrypted(
+        path: &Path,
+        output: &Path,
+        config: &DecryptConfig,
+    ) -> Result<()> {
+        let verified = match verify_decrypted(output, path, config) {
+            Err(e) if is_cancelled(&e) => {
+                let text = format!(
+                    "Annulé pendant la vérification : « {} » est déchiffré, et le fichier \
+                     chiffré est gardé.",
+                    name(output)
+                );
+                return Err(Leftover(text).into());
+            }
+            other => other,
+        };
+        verified
+            .and_then(cryptfile::pipeline::Verified::delete_encrypted)
+            .with_context(|| {
+                format!(
+                    "« {} » est déchiffré, mais le fichier chiffré n'est pas supprimé",
+                    name(output)
+                )
+            })
     }
 
     /// Déchiffre sur place chaque fichier `.crypt` du dossier.

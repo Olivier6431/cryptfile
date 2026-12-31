@@ -8,6 +8,9 @@
 //! 3. **Renomme** avec un nom de 16 hex aléatoires (masque le nom dans le répertoire).
 //! 4. **Supprime** le fichier.
 //!
+//! Tout passe par un même fichier ouvert, dont l'identité est contrôlée
+//! (`util::locked_file`) : un lien ou un fichier à plusieurs noms est refusé.
+//!
 //! ## Ce que cette fonction ne peut PAS garantir
 //!
 //! > **Sur tout système moderne, la suppression sécurisée par écrasement
@@ -40,7 +43,7 @@
 //!
 //! Source : Wright et al., "Overwriting Hard Drive Data: The Great Wiping Controversy", 2008.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -48,6 +51,8 @@ use anyhow::{Context, Result};
 use indicatif::ProgressBar;
 use rand::RngCore;
 
+use super::identity::{self, Identity};
+use super::locked_file::LockedFile;
 use super::write_random;
 
 /// Nombre de passes d'écrasement : **1**.
@@ -63,7 +68,8 @@ pub const OVERWRITE_PASSES: usize = 1;
 ///
 /// # Errors
 ///
-/// Échoue si `path` n'est pas un fichier, ou ne peut pas être écrasé ou supprimé.
+/// Échoue si `path` n'est pas un fichier ordinaire, s'il a plusieurs noms (liens
+/// physiques), ou s'il ne peut pas être écrasé ou supprimé.
 pub fn secure_delete(path: &Path) -> Result<()> {
     secure_delete_with_progress(path, None)
 }
@@ -74,39 +80,38 @@ pub fn secure_delete(path: &Path) -> Result<()> {
 ///
 /// Mêmes cas que [`secure_delete`].
 pub fn secure_delete_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Result<()> {
-    let meta =
-        fs::metadata(path).with_context(|| format!("Fichier inaccessible : {}", path.display()))?;
+    LockedFile::open(path)?.destroy(pb)
+}
 
-    if !meta.is_file() {
+/// Supprime `path`, un fichier déjà vidé dont l'identité est `expected`.
+///
+/// Le renommage masque le nom dans le dossier. Il écarte aussi le fichier : s'il a
+/// été remplacé ou réécrit entre-temps, il est gardé. Le système ne sait supprimer
+/// que par le nom : un attaquant pourrait encore placer un fichier sous ce nom
+/// aléatoire, juste après le contrôle.
+pub(super) fn remove_emptied(path: &Path, expected: Identity) -> Result<()> {
+    let anon = anonymous_path(path);
+    let renamed = fs::rename(path, &anon).is_ok();
+    // Un échec est possible sans droit de renommer : le nom d'origine reste.
+    let current = if renamed { anon.as_path() } else { path };
+
+    let found = identity::of_path(current)
+        .with_context(|| format!("Fichier disparu : {}", path.display()))?;
+    if found.identity != expected || found.len != 0 {
+        // Un lien physique ne remplace jamais un fichier existant.
+        let restored = renamed && fs::hard_link(&anon, path).is_ok();
+        if restored {
+            fs::remove_file(&anon)
+                .with_context(|| format!("Nom temporaire en trop : {}", anon.display()))?;
+        }
+        let kept = if restored { path } else { current };
         anyhow::bail!(
-            "Suppression sécurisée uniquement sur les fichiers réguliers : {}",
-            path.display()
+            "Fichier remplacé pendant la suppression, gardé ici : {}",
+            kept.display()
         );
     }
-
-    if meta.permissions().readonly() {
-        allow_writing(path, meta.permissions())?;
-    }
-    let file_size = meta.len();
-
-    if file_size > 0 {
-        // Passe unique : données aléatoires + fsync.
-        overwrite_random(path, file_size, pb).context("Écrasement aléatoire échoué")?;
-        // Troncature à 0 (retire la taille réelle des métadonnées).
-        truncate_to_zero(path).context("Troncature échouée")?;
-    }
-
-    // Renommage : masque le nom de fichier dans le répertoire.
-    let anon = anonymous_path(path);
-    let to_delete = match fs::rename(path, &anon) {
-        Ok(()) => anon,
-        Err(_) => path.to_path_buf(), // Fallback si rename impossible (cross-device, permissions).
-    };
-
-    fs::remove_file(&to_delete)
-        .with_context(|| format!("Suppression impossible : {}", to_delete.display()))?;
-
-    Ok(())
+    fs::remove_file(current)
+        .with_context(|| format!("Suppression impossible : {}", current.display()))
 }
 
 /// Supprime `dir` et ses sous-dossiers, une fois leurs fichiers supprimés.
@@ -125,13 +130,18 @@ pub fn remove_empty_tree(dir: &Path) -> Result<()> {
             // Sous Windows, un lien vers un dossier se retire comme un dossier.
             fs::remove_file(path).or_else(|_| fs::remove_dir(path))
         } else if entry.file_type().is_dir() {
-            fs::remove_dir(path).or_else(|e| remove_read_only_dir(path, e))
+            remove_empty_dir(path)
         } else {
             Ok(()) // Fichier apparu entre-temps : son dossier sera refusé.
         };
         removed.with_context(|| format!("Dossier non supprimé : {}", path.display()))?;
     }
     Ok(())
+}
+
+/// Supprime un dossier vide, même en lecture seule. Échoue s'il n'est pas vide.
+pub(crate) fn remove_empty_dir(path: &Path) -> io::Result<()> {
+    fs::remove_dir(path).or_else(|e| remove_read_only_dir(path, e))
 }
 
 fn remove_read_only_dir(path: &Path, error: io::Error) -> io::Result<()> {
@@ -146,7 +156,7 @@ fn remove_read_only_dir(path: &Path, error: io::Error) -> io::Result<()> {
 
 /// Retire la lecture seule : elle empêche l'écrasement et, sous Windows, la
 /// suppression.
-fn allow_writing(path: &Path, mut permissions: fs::Permissions) -> Result<()> {
+pub(super) fn allow_writing(path: &Path, mut permissions: fs::Permissions) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -162,12 +172,11 @@ fn allow_writing(path: &Path, mut permissions: fs::Permissions) -> Result<()> {
         .with_context(|| format!("Fichier en lecture seule : {}", path.display()))
 }
 
-fn overwrite_random(path: &Path, file_size: u64, pb: Option<&ProgressBar>) -> Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .open(path)
-        .with_context(|| format!("Ouverture en écriture : {}", path.display()))?;
-
+pub(super) fn overwrite_random(
+    mut file: &File,
+    file_size: u64,
+    pb: Option<&ProgressBar>,
+) -> Result<()> {
     file.seek(SeekFrom::Start(0))
         .context("Seek début de fichier")?;
 
@@ -186,14 +195,10 @@ fn overwrite_random(path: &Path, file_size: u64, pb: Option<&ProgressBar>) -> Re
     Ok(())
 }
 
-fn truncate_to_zero(path: &Path) -> Result<()> {
-    let file = OpenOptions::new()
-        .write(true)
-        .open(path)
-        .with_context(|| format!("{}", path.display()))?;
+pub(super) fn truncate_to_zero(file: &File) -> Result<()> {
     file.set_len(0).context("Troncature à 0 échouée")?;
     file.sync_all().context("fsync après troncature échoué")?;
-    Ok(()) // handle dropped (fermé) ici, avant remove_file
+    Ok(())
 }
 
 /// Génère un chemin avec un nom aléatoire de 16 hex-chars dans le même répertoire.

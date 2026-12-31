@@ -854,6 +854,7 @@ dependencies = [
  "tar",
  "tempfile",
  "walkdir",
+ "winapi-util",
  "zeroize",
 ]
 

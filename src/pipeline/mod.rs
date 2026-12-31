@@ -6,4 +6,7 @@ pub mod verify;
 
 pub use decrypt::{DecryptConfig, decrypt};
 pub use encrypt::{EncryptConfig, encrypt, encrypt_dir};
-pub use verify::{ensure_keyfiles_outside, verify_encrypted};
+pub use verify::{
+    CAN_DELETE_VERIFIED, Verified, ensure_can_delete, ensure_keyfiles_outside, verify_decrypted,
+    verify_encrypted,
+};

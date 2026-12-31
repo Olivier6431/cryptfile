@@ -1,10 +1,13 @@
 //! Opérations complètes, telles que l'interface les lance.
 
+mod deletion;
+
 use std::fs;
 
 use anyhow::Result;
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
+use cryptfile::pipeline::CAN_DELETE_VERIFIED;
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
@@ -34,28 +37,12 @@ fn sample(tmp: &TempDir) -> PathBuf {
     dir
 }
 
+/// Supprime après l'opération, là où c'est possible.
 fn shredding() -> Options {
     Options {
-        shred_after: true,
+        shred_after: CAN_DELETE_VERIFIED,
         ..Default::default()
     }
-}
-
-#[test]
-fn deleted_sources_can_be_restored() {
-    let tmp = TempDir::new().unwrap();
-    let (dir, file) = (sample(&tmp), tmp.path().join("a.txt"));
-    fs::write(&file, b"seul").unwrap();
-
-    for path in [&dir, &file] {
-        run(path, Action::Encrypt, &shredding()).unwrap();
-        assert!(!path.exists());
-        let encrypted = encrypted_path(path);
-        run(&encrypted, Action::Decrypt, &shredding()).unwrap();
-        assert!(!encrypted.exists());
-    }
-    assert_eq!(fs::read(dir.join("x")).unwrap(), b"dans d");
-    assert_eq!(fs::read(&file).unwrap(), b"seul");
 }
 
 #[test]
@@ -76,21 +63,6 @@ fn existing_files_are_kept_and_another_name_is_used() {
     assert!(message.contains("a (1).txt"));
     assert_eq!(fs::read(&file).unwrap(), b"autre contenu");
     assert_eq!(fs::read(tmp.path().join("a (1).txt")).unwrap(), b"secret");
-}
-
-#[test]
-fn folder_can_be_processed_file_by_file() {
-    let tmp = TempDir::new().unwrap();
-    let dir = sample(&tmp);
-    let options = Options {
-        per_file: true,
-        ..shredding()
-    };
-    run(&dir, Action::Encrypt, &options).unwrap();
-    assert!(dir.join("x.crypt").exists() && !dir.join("x").exists());
-    run(&dir, Action::Decrypt, &options).unwrap();
-    assert_eq!(fs::read(dir.join("x")).unwrap(), b"dans d");
-    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
 }
 
 #[test]
@@ -197,22 +169,6 @@ fn cancelling_the_verification_keeps_both_files() {
 }
 
 #[test]
-fn keyfile_inside_the_deleted_folder_is_refused() {
-    let tmp = TempDir::new().unwrap();
-    let dir = sample(&tmp);
-    for per_file in [false, true] {
-        let options = Options {
-            per_file,
-            keyfiles: vec![dir.join("cle")],
-            ..shredding()
-        };
-        assert!(run(&dir, Action::Encrypt, &options).is_err());
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
-    }
-}
-
-#[test]
 fn every_option_reaches_the_file_and_opens_again() {
     let tmp = TempDir::new().unwrap();
     let file = tmp.path().join("a.txt");
@@ -252,19 +208,24 @@ fn repaired_files_are_named() {
     let dir = sample(&tmp);
     let options = Options {
         per_file: true,
-        ..shredding()
+        ..Default::default()
     };
     run(&dir, Action::Encrypt, &options).unwrap();
+    for original in ["x", "cle"] {
+        fs::remove_file(dir.join(original)).unwrap();
+    }
     // L'en-tête est toujours réparable : un seul octet abîmé dans `x`.
     let damaged = dir.join("x.crypt");
     let mut bytes = fs::read(&damaged).unwrap();
     bytes[40] ^= 0xFF;
     fs::write(&damaged, bytes).unwrap();
 
-    let job = job(&dir, Action::Decrypt, &options);
+    // Un fichier réparé peut être supprimé : c'est la sortie qui est gardée.
+    let job = job(&dir, Action::Decrypt, &shredding());
     job.run(&ProgressBar::hidden()).unwrap();
     assert_eq!(job.repaired.take(), ["x.crypt"]);
     assert_eq!(fs::read(dir.join("x")).unwrap(), b"dans d");
+    assert_eq!(damaged.exists(), !CAN_DELETE_VERIFIED);
 }
 
 #[test]
@@ -281,4 +242,14 @@ fn deniable_output_has_no_revealing_extension() {
     let hidden = tmp.path().join("a.txt.bin");
     run(&hidden, Action::Decrypt, &Options::default()).unwrap();
     assert_eq!(fs::read(&file).unwrap(), b"secret");
+}
+
+#[test]
+fn second_launch_keeps_the_running_operation() {
+    let mut app = App::default();
+    app.select(vec!["absent".into()]);
+    app.launch_worker();
+    let running = Arc::clone(&app.worker.as_ref().unwrap().pb);
+    app.launch_worker();
+    assert!(Arc::ptr_eq(&running, &app.worker.unwrap().pb));
 }

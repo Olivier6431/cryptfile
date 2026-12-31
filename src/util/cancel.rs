@@ -15,6 +15,9 @@ pub struct Cancel {
     /// Tests : nombre de contrôles réussis avant l'annulation.
     #[cfg(test)]
     countdown: Option<Arc<std::sync::atomic::AtomicUsize>>,
+    /// Tests : appelé à chaque contrôle, pour agir à un moment précis.
+    #[cfg(test)]
+    probe: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Cancel {
@@ -35,6 +38,10 @@ impl Cancel {
     ///
     /// Retourne [`Cancelled`] si l'arrêt a été demandé.
     pub fn check(&self) -> Result<(), Cancelled> {
+        #[cfg(test)]
+        if let Some(probe) = &self.probe {
+            probe();
+        }
         #[cfg(test)]
         if let Some(countdown) = &self.countdown {
             let left = countdown.load(Ordering::Relaxed);
@@ -62,6 +69,15 @@ impl Cancel {
     pub(crate) fn after(checks: usize) -> Self {
         Self {
             countdown: Some(Arc::new(checks.into())),
+            ..Self::default()
+        }
+    }
+
+    /// Signal qui n'annule rien, mais appelle `probe` à chaque contrôle.
+    #[cfg(test)]
+    pub(crate) fn probing(probe: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            probe: Some(Arc::new(probe)),
             ..Self::default()
         }
     }
