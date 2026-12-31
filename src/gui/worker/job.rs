@@ -1,5 +1,7 @@
 //! Traitement d'un élément choisi.
 
+mod decrypt;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -9,14 +11,13 @@ use zeroize::Zeroizing;
 
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
-use cryptfile::pipeline::output::{decrypted_path, encrypted_path, ensure_available, is_encrypted};
+use cryptfile::pipeline::output::{encrypted_path, ensure_available, is_encrypted};
 use cryptfile::pipeline::{
-    DecryptConfig, EncryptConfig, decrypt, encrypt, encrypt_dir, ensure_keyfiles_outside,
-    verify_encrypted,
+    EncryptConfig, encrypt, encrypt_dir, ensure_keyfiles_outside, verify_encrypted,
 };
 use cryptfile::util::{
-    Cancel, Cancelled, Leftover, fsync_tree, is_cancelled, list_files, remove_empty_tree,
-    secure_delete, secure_delete_with_progress,
+    Cancel, Cancelled, Leftover, is_cancelled, list_files, remove_empty_tree, secure_delete,
+    secure_delete_with_progress,
 };
 
 use super::planned_output;
@@ -198,44 +199,6 @@ impl Job {
             ensure_keyfiles_outside(&self.path, &self.options.keyfiles)?;
         }
         Ok(())
-    }
-
-    fn decrypt_one(&self, path: &Path, output: &Path, pb: &ProgressBar) -> Result<()> {
-        let config = DecryptConfig {
-            password: Zeroizing::new(self.password.as_bytes().to_vec()),
-            keyfiles: self.options.keyfiles.clone(),
-            cancel: self.cancel.clone(),
-            ..Default::default()
-        };
-        if decrypt(path, output, &config, Some(pb))? > 0 {
-            self.repaired.borrow_mut().push(name(path));
-        }
-        if self.options.shred_after {
-            fsync_tree(output)?;
-            secure_delete(path)?;
-        }
-        Ok(())
-    }
-
-    /// Déchiffre sur place chaque fichier `.crypt` du dossier.
-    fn decrypt_each(&self, pb: &ProgressBar) -> Result<String> {
-        let mut files = list_files(&self.path)?;
-        files.retain(|f| is_encrypted(f));
-        for file in &files {
-            ensure_available(&decrypted_path(file), false)?;
-        }
-
-        pb.set_length(files.len().max(1) as u64);
-        for (done, file) in files.iter().enumerate() {
-            self.decrypt_one(file, &decrypted_path(file), &ProgressBar::hidden())
-                .map_err(|e| self.stopped(e, done, files.len()))?;
-            pb.inc(1);
-        }
-        let folder = name(&self.path);
-        Ok(format!(
-            "{} fichier(s) déchiffré(s) dans {folder}",
-            files.len()
-        ))
     }
 
     fn shred(&self, pb: &ProgressBar) -> Result<String> {
