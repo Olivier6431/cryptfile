@@ -136,10 +136,4 @@ pub struct ShredArgs {
     /// Fichier(s) à supprimer de façon sécurisée
     #[arg(required = true)]
     pub files: Vec<PathBuf>,
-
-    /// Chiffrement paranoïaque avant suppression :
-    /// AES-256-GCM ⊕ XChaCha20-Poly1305 avec clé aléatoire non mémorisée
-    /// (déchiffrement impossible), puis suppression sécurisée du plaintext et du ciphertext.
-    #[arg(long, short = 'c')]
-    pub crypto: bool,
 }

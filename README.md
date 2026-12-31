@@ -145,7 +145,7 @@ déchiffrés sur place.
 ### `shred` : supprimer
 
 ```sh
-cryptfile shred <FICHIERS>... [--crypto]
+cryptfile shred <FICHIERS>...
 ```
 
 Écrase chaque fichier une fois avec des données aléatoires, le renomme, puis le
@@ -204,8 +204,7 @@ Les algorithmes, leurs réglages et le format de fichier sont décrits dans
 - **`--deniable` est fragile** : si les 56 premiers octets sont abîmés, le fichier
   est irrécupérable.
 - **Suppression non garantie sur SSD** : le disque peut conserver d'anciennes
-  copies des données, y compris avec `shred --crypto`. Seul le chiffrement du
-  disque protège vraiment.
+  copies des données. Seul le chiffrement du disque protège vraiment.
 - **Fichier temporaire en clair** : le déchiffrement écrit un fichier
   `.cryptfile-….tmp` à côté de la sortie. Pour les dossiers et les fichiers
   compressés, il est ensuite supprimé sans être écrasé. Il peut aussi rester après

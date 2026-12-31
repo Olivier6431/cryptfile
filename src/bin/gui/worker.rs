@@ -11,7 +11,7 @@ use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::decrypt::DecryptConfig;
 use cryptfile::pipeline::encrypt::EncryptConfig;
-use cryptfile::util::{crypto_shred, fsync_tree, secure_delete};
+use cryptfile::util::{fsync_tree, secure_delete};
 
 use crate::app::{Action, App, Worker};
 
@@ -28,7 +28,6 @@ impl App {
         let reed_solomon = self.reed_solomon;
         let paranoid = self.paranoid;
         let shred_after = self.shred_after;
-        let use_crypto_shred = self.crypto_shred;
 
         // Longueur de la barre = nb de fichiers si dossier, sinon taille en octets
         let pb_len = if path.is_dir() {
@@ -46,12 +45,7 @@ impl App {
                 })
                 .count() as u64
         } else {
-            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(1);
-            if action == Action::Shred && use_crypto_shred {
-                size.saturating_mul(2)
-            } else {
-                size
-            }
+            std::fs::metadata(&path).map(|m| m.len()).unwrap_or(1)
         };
 
         let pb = Arc::new(ProgressBar::hidden());
@@ -71,7 +65,7 @@ impl App {
                     &pb2,
                 ),
                 Action::Decrypt => do_decrypt(&path, &password, shred_after, &pb2),
-                Action::Shred => do_shred(&path, use_crypto_shred, &pb2),
+                Action::Shred => do_shred(&path, &pb2),
             };
             let _ = tx.send(r.map_err(|e| format!("{e:#}")));
         });
@@ -159,7 +153,7 @@ fn encrypt_file(
     Ok(output)
 }
 
-fn do_shred(path: &Path, use_crypto: bool, pb: &ProgressBar) -> anyhow::Result<String> {
+fn do_shred(path: &Path, pb: &ProgressBar) -> anyhow::Result<String> {
     if path.is_dir() {
         let files: Vec<_> = walkdir::WalkDir::new(path)
             .into_iter()
@@ -170,11 +164,7 @@ fn do_shred(path: &Path, use_crypto: bool, pb: &ProgressBar) -> anyhow::Result<S
         let total = files.len();
         for entry in &files {
             let fp = entry.path();
-            if use_crypto {
-                crypto_shred(fp)?;
-            } else {
-                secure_delete(fp)?;
-            }
+            secure_delete(fp)?;
             pb.inc(1);
         }
 
@@ -184,11 +174,7 @@ fn do_shred(path: &Path, use_crypto: bool, pb: &ProgressBar) -> anyhow::Result<S
             path.file_name().unwrap_or_default().to_string_lossy()
         ))
     } else {
-        if use_crypto {
-            cryptfile::util::crypto_shred_with_progress(path, Some(pb))?;
-        } else {
-            cryptfile::util::secure_delete_with_progress(path, Some(pb))?;
-        }
+        cryptfile::util::secure_delete_with_progress(path, Some(pb))?;
 
         Ok(format!(
             "✓  Supprimé définitivement : {}",

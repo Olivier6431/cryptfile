@@ -41,15 +41,12 @@
 //! Source : Wright et al., "Overwriting Hard Drive Data: The Great Wiping Controversy", 2008.
 
 use std::fs::{self, OpenOptions};
-use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use indicatif::ProgressBar;
 use rand::RngCore;
-use zeroize::Zeroize;
-
-use crate::crypto::cipher;
 
 /// Taille de chaque bloc d'écriture lors de l'écrasement.
 const WRITE_CHUNK: usize = 64 * 1024; // 64 KiB
@@ -102,176 +99,7 @@ pub fn secure_delete_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Res
     Ok(())
 }
 
-/// Suppression crypto-sécurisée : chiffrement paranoïaque avec clé éphémère
-/// (AES-256-GCM ⊕ XChaCha20-Poly1305), puis suppression sécurisée du plaintext
-/// ET du ciphertext résultant.
-///
-/// ## Pourquoi c'est plus fort que `secure_delete`
-///
-/// Même si le support physique (SSD/NVMe avec *wear leveling*) conserve les
-/// anciens blocs du fichier original, ces blocs contiennent du ciphertext chiffré
-/// avec une clé **aléatoire et immédiatement zéroïsée** — impossible à déchiffrer.
-///
-/// ## Ce qui est fait
-///
-/// 1. Génère `xchacha_key`, `aes_key`, `xchacha_nonce`, `aes_nonce` via OsRng.
-/// 2. Chiffre le fichier chunk par chunk en mode **paranoïaque**
-///    (AES-256-GCM puis XChaCha20-Poly1305 en cascade) → fichier temporaire.
-/// 3. Zéroïse immédiatement toutes les clés en mémoire (déchiffrement impossible).
-/// 4. Suppression sécurisée du fichier original (écrasement aléatoire + suppression).
-/// 5. Suppression sécurisée du fichier temporaire chiffré (extra-précaution).
-pub fn crypto_shred(path: &Path) -> Result<()> {
-    crypto_shred_with_progress(path, None)
-}
-
-/// Variante avec barre de progression.
-pub fn crypto_shred_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Result<()> {
-    let meta =
-        fs::metadata(path).with_context(|| format!("Fichier inaccessible : {}", path.display()))?;
-
-    if !meta.is_file() {
-        anyhow::bail!(
-            "Suppression sécurisée uniquement sur les fichiers réguliers : {}",
-            path.display()
-        );
-    }
-
-    let file_size = meta.len();
-
-    if file_size == 0 {
-        return secure_delete_with_progress(path, pb);
-    }
-
-    // ── Étape 1 : chiffrement paranoïaque → fichier temporaire ────────────────
-    // La clé est aléatoire et zéroïsée immédiatement après usage.
-    // Toute donnée récupérée depuis le support physique ne sera que du ciphertext
-    // indéchiffrable.
-    let temp_path = anonymous_path(path);
-    if let Err(e) = overwrite_with_paranoid_encryption(path, &temp_path, file_size, pb) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(e);
-    }
-
-    // ── Étape 2 : suppression sécurisée du fichier original (plaintext) ───────
-    overwrite_random(path, file_size, pb).context("Écrasement aléatoire du fichier original")?;
-    truncate_to_zero(path).context("Troncature du fichier original")?;
-    let anon = anonymous_path(path);
-    let orig_final = match fs::rename(path, &anon) {
-        Ok(()) => anon,
-        Err(_) => path.to_path_buf(),
-    };
-    fs::remove_file(&orig_final)
-        .with_context(|| format!("Suppression impossible : {}", orig_final.display()))?;
-
-    // ── Étape 3 : suppression sécurisée du fichier chiffré temporaire ─────────
-    // La clé est déjà perdue — on efface également le ciphertext par précaution.
-    let temp_size = fs::metadata(&temp_path)
-        .map(|m| m.len())
-        .unwrap_or(file_size);
-    overwrite_random(&temp_path, temp_size, None)
-        .context("Écrasement aléatoire du fichier chiffré")?;
-    truncate_to_zero(&temp_path).context("Troncature du fichier chiffré")?;
-    let anon_temp = anonymous_path(&temp_path);
-    let temp_final = match fs::rename(&temp_path, &anon_temp) {
-        Ok(()) => anon_temp,
-        Err(_) => temp_path.clone(),
-    };
-    fs::remove_file(&temp_final).with_context(|| {
-        format!(
-            "Suppression du chiffré impossible : {}",
-            temp_final.display()
-        )
-    })?;
-
-    Ok(())
-}
-
 // ─── Implémentation ───────────────────────────────────────────────────────────
-
-/// Chiffre `input` vers `output` avec une clé/nonce aléatoires éphémères,
-/// en mode paranoïaque (AES-256-GCM ⊕ XChaCha20-Poly1305).
-/// Les clés sont zéroïsées immédiatement après usage.
-fn overwrite_with_paranoid_encryption(
-    input: &Path,
-    output: &Path,
-    file_size: u64,
-    pb: Option<&ProgressBar>,
-) -> Result<()> {
-    let mut rng = rand::rngs::OsRng;
-
-    // Génération des clés et nonces éphémères (jamais persistés).
-    let mut xchacha_key = [0u8; 32];
-    let mut aes_key = [0u8; 32];
-    let mut xchacha_nonce = [0u8; 24];
-    let mut aes_nonce = [0u8; 12];
-    rng.fill_bytes(&mut xchacha_key);
-    rng.fill_bytes(&mut aes_key);
-    rng.fill_bytes(&mut xchacha_nonce);
-    rng.fill_bytes(&mut aes_nonce);
-
-    let mut reader = BufReader::new(
-        fs::File::open(input).with_context(|| format!("Ouverture de : {}", input.display()))?,
-    );
-    let file_out = fs::File::create(output)
-        .with_context(|| format!("Création du fichier chiffré : {}", output.display()))?;
-    let mut writer = BufWriter::new(file_out);
-
-    let mut buf = vec![0u8; WRITE_CHUNK];
-    let mut chunk_index = 0u64;
-    let mut remaining = file_size;
-
-    // Chiffrement en streaming — résultat capturé pour garantir la zéroïsation
-    // des clés même en cas d'erreur.
-    let encrypt_result = (|| -> Result<()> {
-        while remaining > 0 {
-            let n = (remaining as usize).min(WRITE_CHUNK);
-            let read = reader
-                .read(&mut buf[..n])
-                .context("Lecture du chunk source")?;
-            if read == 0 {
-                break;
-            }
-
-            let ciphertext = cipher::paranoid_encrypt(
-                &xchacha_key,
-                &xchacha_nonce,
-                &aes_key,
-                &aes_nonce,
-                chunk_index,
-                &buf[..read],
-            )
-            .context("Chiffrement paranoïaque échoué")?;
-
-            writer
-                .write_all(&ciphertext)
-                .context("Écriture du chunk chiffré")?;
-
-            cipher::increment_nonce(&mut xchacha_nonce);
-            cipher::increment_nonce(&mut aes_nonce);
-            chunk_index += 1;
-            remaining -= read as u64;
-
-            if let Some(pb) = pb {
-                pb.inc(read as u64);
-            }
-        }
-        writer.flush()?;
-        writer
-            .get_ref()
-            .sync_all()
-            .context("fsync du fichier chiffré")?;
-        Ok(())
-    })();
-
-    // Zéroïsation immédiate des clés — indépendante du succès ou de l'échec.
-    xchacha_key.zeroize();
-    aes_key.zeroize();
-    xchacha_nonce.zeroize();
-    aes_nonce.zeroize();
-    buf.zeroize();
-
-    encrypt_result
-}
 
 fn overwrite_random(path: &Path, file_size: u64, pb: Option<&ProgressBar>) -> Result<()> {
     let mut file = OpenOptions::new()

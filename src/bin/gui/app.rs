@@ -36,9 +36,6 @@ pub(super) struct App {
     pub(super) paranoid: bool,
     pub(super) shred_after: bool,
 
-    // Options de suppression
-    pub(super) crypto_shred: bool,
-
     // Générateur de mot de passe
     pub(super) gen_len: usize,
     pub(super) gen_symbols: bool,
@@ -64,7 +61,6 @@ impl Default for App {
             reed_solomon: false,
             paranoid: false,
             shred_after: false,
-            crypto_shred: false,
             gen_len: 20,
             gen_symbols: true,
             generated_password: None,

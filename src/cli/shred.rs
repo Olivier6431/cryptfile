@@ -10,29 +10,8 @@ use super::args::ShredArgs;
 
 pub fn run(args: ShredArgs) -> Result<()> {
     for path in &args.files {
-        if args.crypto {
-            crypto_shred_single(path)?;
-        } else {
-            shred_single(path)?;
-        }
+        shred_single(path)?;
     }
-    Ok(())
-}
-
-fn crypto_shred_single(path: &Path) -> Result<()> {
-    let file_size = std::fs::metadata(path)
-        .with_context(|| format!("Impossible d'accéder à : {}", path.display()))?
-        .len();
-
-    // Total approximatif : passe de chiffrement + passe d'écrasement aléatoire.
-    let pb = progress::shred_bar(
-        &path.file_name().unwrap_or_default().to_string_lossy(),
-        file_size.saturating_mul(2),
-    );
-
-    cryptfile::util::crypto_shred_with_progress(path, Some(&pb))?;
-    pb.finish_with_message(format!("✓ Crypto-supprimé : {}", path.display()));
-
     Ok(())
 }
 

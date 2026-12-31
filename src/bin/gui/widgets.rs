@@ -136,24 +136,10 @@ impl App {
                 "Supprimer le fichier .crypt après déchiffrement",
             );
         } else {
-            // Action::Shred
-            ui.checkbox(
-                &mut self.crypto_shred,
-                "Suppression crypto-sécurisée  (chiffrement paranoïaque + destruction)",
+            ui.colored_label(
+                egui::Color32::from_gray(160),
+                "ℹ  Écrasement aléatoire + suppression. Efficacité limitée sur SSD.",
             );
-            ui.add_space(2.0);
-            if self.crypto_shred {
-                ui.colored_label(
-                    egui::Color32::from_rgb(255, 180, 50),
-                    "⚠  Chiffrement AES-256-GCM + XChaCha20 avec clé aléatoire non mémorisée,\n\
-                     puis suppression définitive. Opération irréversible.",
-                );
-            } else {
-                ui.colored_label(
-                    egui::Color32::from_gray(160),
-                    "ℹ  Écrasement aléatoire + suppression définitive.",
-                );
-            }
         }
         ui.add_space(12.0);
 
