@@ -2,6 +2,7 @@
 
 mod job;
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -12,7 +13,7 @@ use indicatif::ProgressBar;
 use cryptfile::pipeline::output::{available_path, decrypted_path, encrypted_path, neutral_path};
 use cryptfile::util::Cancel;
 
-use crate::app::{Action, App, Worker};
+use crate::app::{Action, App, Outcome, Worker};
 use crate::options::Options;
 use job::Job;
 
@@ -26,6 +27,7 @@ impl App {
         let mut job = Job {
             path: PathBuf::new(),
             cancel: cancel.clone(),
+            repaired: RefCell::default(),
             action: self.action,
             password: self.password.clone(),
             options: self.options.clone(),
@@ -49,7 +51,10 @@ impl App {
                 job.path = path;
                 results.push(job.run(&pb2).map_err(|e| job.message(&e)));
             }
-            let _ = tx.send(results);
+            let _ = tx.send(Outcome {
+                results,
+                repaired: job.repaired.take(),
+            });
         });
 
         self.worker = Some(Worker {

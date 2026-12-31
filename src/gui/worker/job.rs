@@ -1,5 +1,6 @@
 //! Traitement d'un élément choisi.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -34,6 +35,8 @@ pub(super) struct Job {
     pub(super) password: Zeroizing<String>,
     pub(super) options: Options,
     pub(super) cancel: Cancel,
+    /// Fichiers réparés pendant le déchiffrement, tous éléments confondus.
+    pub(super) repaired: RefCell<Vec<String>>,
 }
 
 impl Job {
@@ -204,7 +207,9 @@ impl Job {
             cancel: self.cancel.clone(),
             ..Default::default()
         };
-        decrypt(path, output, &config, Some(pb))?;
+        if decrypt(path, output, &config, Some(pb))? > 0 {
+            self.repaired.borrow_mut().push(name(path));
+        }
         if self.options.shred_after {
             fsync_tree(output)?;
             secure_delete(path)?;

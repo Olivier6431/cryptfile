@@ -61,16 +61,19 @@ pub struct DecryptConfig {
 /// Vérifie le MAC global de tout le fichier, puis le relit pour le déchiffrer
 /// directement vers `output`. En cas d'erreur, la sortie incomplète est supprimée,
 /// sauf si `output` est un dossier qui existait déjà.
+///
+/// Retourne le nombre de blocs réparés : s'il n'est pas nul, `input` est abîmé,
+/// mais son contenu a été restitué sans perte.
 pub fn decrypt(
     input: &Path,
     output: &Path,
     config: &DecryptConfig,
     progress: Option<&ProgressBar>,
-) -> Result<()> {
+) -> Result<usize> {
     output::ensure_distinct(input, output)?;
     let mut input = Input::open(input, config)?;
     let size = input.size();
-    let (header, chunks_len) = read_header(&mut input, size)?;
+    let (header, chunks_len, mut repaired) = read_header(&mut input, size)?;
     let is_archive = header.flags.contains(Flags::ARCHIVE);
     let compressed = header.flags.contains(Flags::COMPRESSED);
 
@@ -89,12 +92,12 @@ pub fn decrypt(
         start: 0,
         cancel: Some(&config.cancel),
     };
-    authenticate_chunks(&mut input, chunks_len, &header, &subkeys, first)
+    repaired += authenticate_chunks(&mut input, chunks_len, &header, &subkeys, first)
         .context("Vérification échouée")?;
 
     // ── Seconde lecture : déchiffrer directement vers la sortie ───────────
     input.restart()?;
-    let (reread, _) = read_header(&mut input, size)?;
+    let (reread, ..) = read_header(&mut input, size)?;
     anyhow::ensure!(reread == header, "Le fichier a changé pendant la lecture");
     let second = Progress {
         bar: progress,
@@ -103,16 +106,20 @@ pub fn decrypt(
     };
     let plain = PlainReader::new(&mut input, chunks_len, &header, &subkeys, second)?;
     if is_archive {
-        restore::restore_dir(plain, compressed, output)
+        restore::restore_dir(plain, compressed, output)?;
     } else {
-        restore::restore_file(plain, compressed, output, config.overwrite)
+        restore::restore_file(plain, compressed, output, config.overwrite)?;
     }
+    Ok(repaired)
 }
 
 /// Lit l'en-tête (RS-décodé et réparé si besoin) et retourne aussi la taille de
-/// la section des blocs chiffrés.
-pub(super) fn read_header<R: Read>(reader: &mut R, total_size: u64) -> Result<(Header, u64)> {
-    let header = Header::read_from(reader).context("Lecture de l'en-tête")?;
+/// la section des blocs chiffrés et le nombre de blocs d'en-tête réparés.
+pub(super) fn read_header<R: Read>(
+    reader: &mut R,
+    total_size: u64,
+) -> Result<(Header, u64, usize)> {
+    let (header, repaired) = Header::read_counting(reader).context("Lecture de l'en-tête")?;
     let header_size = header.encoded_size() as u64;
 
     if total_size < header_size + 32 {
@@ -121,7 +128,7 @@ pub(super) fn read_header<R: Read>(reader: &mut R, total_size: u64) -> Result<(H
             total_size
         );
     }
-    Ok((header, total_size - header_size - 32))
+    Ok((header, total_size - header_size - 32, repaired))
 }
 
 /// Dérive les sous-clés depuis le mot de passe et les keyfiles, en les vérifiant.

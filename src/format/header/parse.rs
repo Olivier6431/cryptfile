@@ -109,6 +109,11 @@ impl Header {
     /// réparés quand c'est possible (≤ 4 bytes par bloc) ; une corruption
     /// irréparable est détectée par le checksum lors de la désérialisation.
     pub fn read_from<R: Read>(reader: &mut R) -> Result<Self> {
+        Ok(Self::read_counting(reader)?.0)
+    }
+
+    /// Comme [`Header::read_from`], avec le nombre de blocs réparés.
+    pub(crate) fn read_counting<R: Read>(reader: &mut R) -> Result<(Self, usize)> {
         // 1. Premier bloc RS → 128 premiers bytes du header en clair
         //    (magic 9 + version 2 + flags 4 + comment_len 4 = 19 bytes utiles).
         let mut first = [0u8; ecc::ENCODED_BYTES];
@@ -138,14 +143,8 @@ impl Header {
 
         // 3. Décoder (avec réparation éventuelle) et désérialiser.
         let decoded = ecc::decode_slice(&encoded)?;
-        if !decoded.repaired_blocks.is_empty() {
-            eprintln!(
-                "[RS] {} bloc(s) d'en-tête réparé(s)",
-                decoded.repaired_blocks.len()
-            );
-        }
         let (header, _) = Self::from_bytes(&decoded.data[..total_raw])?;
-        Ok(header)
+        Ok((header, decoded.repaired_blocks.len()))
     }
 }
 

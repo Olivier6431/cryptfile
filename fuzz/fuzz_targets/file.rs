@@ -145,7 +145,7 @@ fuzz_target!(|input: Input| {
     };
     let _ = fs::remove_file(&output);
     match decrypt(&path, &output, &config, None) {
-        Ok(()) => {
+        Ok(_) => {
             assert_eq!(fs::read(&output).unwrap(), seeds.plain);
             // Un en-tête modifié ne doit jamais être accepté.
             let read = |bytes: &[u8]| Header::read_from(&mut &bytes[..]).unwrap();

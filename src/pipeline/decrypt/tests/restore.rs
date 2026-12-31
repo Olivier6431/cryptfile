@@ -6,7 +6,7 @@ use crate::pipeline::encrypt::{encrypt_dir, encrypt_stream};
 use crate::pipeline::output::CREATED;
 
 /// Déchiffre et retourne aussi le nombre de fichiers temporaires créés.
-fn decrypt_counting(input: &Path, output: &Path) -> (Result<()>, usize) {
+fn decrypt_counting(input: &Path, output: &Path) -> (Result<usize>, usize) {
     CREATED.set(0);
     let result = decrypt(input, output, &dec_cfg(), None);
     (result, CREATED.get())
@@ -105,7 +105,7 @@ fn second_read_checks_the_global_mac_again() {
 
         let size = bytes.len() as u64;
         let mut reader = &bytes[..];
-        let (header, chunks_len) = read_header(&mut reader, size).unwrap();
+        let (header, chunks_len, _) = read_header(&mut reader, size).unwrap();
         let subkeys = derive_subkeys(&header, &dec_cfg()).unwrap();
         let read = || {
             PlainReader::new(reader, chunks_len, &header, &subkeys, Progress::default()).unwrap()

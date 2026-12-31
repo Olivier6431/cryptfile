@@ -3,7 +3,7 @@
 use eframe::egui;
 
 use crate::app::{Action, App, Report};
-use crate::options::hint;
+use crate::options::{hint, warning};
 
 const SUCCESS: egui::Color32 = egui::Color32::from_rgb(40, 150, 70);
 const ERROR: egui::Color32 = egui::Color32::from_rgb(215, 60, 60);
@@ -26,6 +26,7 @@ impl App {
                     ui.colored_label(SUCCESS, format!("✔  {message}"));
                 }
             });
+        ui_repaired(ui, &report.repaired);
         if report.skipped > 0 {
             let count = report.skipped;
             ui.label(format!("Annulé : {count} élément(s) non traité(s)."));
@@ -39,7 +40,8 @@ impl App {
         ui.add_space(10.0);
     }
 
-    pub(super) fn ui_done(&mut self, ui: &mut egui::Ui, messages: &[String]) {
+    pub(super) fn ui_done(&mut self, ui: &mut egui::Ui, report: &Report) {
+        let messages = report.done.as_slice();
         let title = match (messages, self.action) {
             ([message], _) => message.clone(),
             (_, Action::Encrypt) => format!("{} éléments chiffrés", messages.len()),
@@ -67,6 +69,7 @@ impl App {
             ui.add_space(6.0);
             ui.label(format!("Dans : {}", folder.display()));
         }
+        ui_repaired(ui, &report.repaired);
         if self.action == Action::Encrypt {
             ui.add_space(10.0);
             self.ui_generated(ui);
@@ -83,4 +86,26 @@ impl App {
             self.reset();
         }
     }
+}
+
+/// Nombre de fichiers réparés nommés à l'écran.
+const SHOWN_REPAIRED: usize = 5;
+
+/// Prévient que des fichiers chiffrés étaient abîmés, même si tout est récupéré.
+fn ui_repaired(ui: &mut egui::Ui, files: &[String]) {
+    if files.is_empty() {
+        return;
+    }
+    ui.add_space(8.0);
+    warning(ui, "⚠  Fichiers abîmés, mais récupérés sans perte :");
+    for file in files.iter().take(SHOWN_REPAIRED) {
+        ui.label(file);
+    }
+    if files.len() > SHOWN_REPAIRED {
+        ui.label(format!("et {} autres", files.len() - SHOWN_REPAIRED));
+    }
+    ui.label(
+        "Le disque ou la clé USB est peut-être en train de s'user. Faites une copie \
+         ailleurs, et chiffrez à nouveau ces fichiers.",
+    );
 }

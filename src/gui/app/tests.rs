@@ -23,6 +23,13 @@ fn chosen(names: &[&str]) -> Selection {
     selection
 }
 
+fn outcome(results: Vec<Result<String, String>>) -> Outcome {
+    Outcome {
+        results,
+        ..Default::default()
+    }
+}
+
 fn paths(app: &App) -> Vec<&Path> {
     app.selection.paths().collect()
 }
@@ -31,7 +38,7 @@ fn paths(app: &App) -> Vec<&Path> {
 fn launch_and_wait(app: &mut App) -> Report {
     app.launch_worker();
     let worker = app.worker.take().unwrap();
-    app.finish(&worker.rx.recv().unwrap());
+    app.finish(worker.rx.recv().unwrap());
     app.report.clone().unwrap()
 }
 
@@ -119,7 +126,7 @@ fn generated_password_stays_visible_only_if_it_was_used() {
             generated_password: Some(Zeroizing::new("genere".into())),
             ..Default::default()
         };
-        app.finish(&[Ok("Chiffré".into())]);
+        app.finish(outcome(vec![Ok("Chiffré".into())]));
         show_frame(&mut app, &[]);
         assert!(app.password.is_empty());
         assert_eq!(app.generated_password.is_some(), kept);
@@ -155,7 +162,11 @@ fn every_dropped_file_is_kept_and_later_drops_are_added() {
     assert!(!app.confirming);
 
     // Une fois tout réussi, un dépôt commence une nouvelle liste.
-    app.finish(&[Ok("a".into()), Ok("b".into()), Ok("c".into())]);
+    app.finish(outcome(vec![
+        Ok("a".into()),
+        Ok("b".into()),
+        Ok("c".into()),
+    ]));
     show_frame(&mut app, &["d.txt"]);
     assert_eq!(paths(&app), [Path::new("d.txt")]);
 }
@@ -220,7 +231,7 @@ fn elements_not_processed_after_a_cancellation_stay_selected() {
         password: Zeroizing::new("secret".into()),
         ..Default::default()
     };
-    app.finish(&[Ok("a".into()), Err("Annulé".into())]);
+    app.finish(outcome(vec![Ok("a".into()), Err("Annulé".into())]));
     assert_eq!(app.report.as_ref().unwrap().skipped, 2);
     assert_eq!(paths(&app), ["b", "c", "d"].map(Path::new));
     assert_eq!(*app.password, "secret");

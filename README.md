@@ -107,6 +107,13 @@ existant, s'il ne change jamais.
 
 Au déchiffrement, cryptfile vous le demande s'il est nécessaire.
 
+### Fichier réparé
+
+Si un fichier chiffré était abîmé mais réparable, cryptfile vous prévient après le
+déchiffrement : son contenu est intact, mais le support s'use peut-être. Copiez vos
+fichiers ailleurs et chiffrez-les à nouveau. Sans l'option « Résister aux petits
+dégâts », seul l'en-tête est réparable.
+
 ### Rendre méconnaissable
 
 `rapport.pdf` devient `rapport.pdf.bin`. Donnez-lui ensuite un nom neutre. Comme

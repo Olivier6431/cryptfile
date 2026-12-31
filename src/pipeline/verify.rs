@@ -63,7 +63,7 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
 
     let mut reader = Input::open(encrypted, &config)?;
     let size = reader.size();
-    let (header, chunks_len) = decrypt::read_header(&mut reader, size)?;
+    let (header, chunks_len, mut repaired) = decrypt::read_header(&mut reader, size)?;
     let subkeys = decrypt::derive_subkeys(&header, &config)?;
     let compressed = header.flags.contains(Flags::COMPRESSED);
 
@@ -71,10 +71,11 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
         let mut found = blake3::Hasher::new();
         if compressed {
             let mut gz = flate2::write::GzDecoder::new(&mut found);
-            decrypt_chunks(&mut reader, &mut gz, chunks_len, &header, &subkeys, cancel)?;
+            repaired +=
+                decrypt_chunks(&mut reader, &mut gz, chunks_len, &header, &subkeys, cancel)?;
             gz.finish().context("Décompression gzip échouée")?;
         } else {
-            decrypt_chunks(
+            repaired += decrypt_chunks(
                 &mut reader,
                 &mut found,
                 chunks_len,
@@ -94,7 +95,7 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
             found.finalize() == expected.finalize(),
             "Le contenu chiffré diffère de la source"
         );
-        return Ok(());
+        return ensure_intact(repaired);
     }
 
     // Dossier : le tar déchiffré passe par un pipe, sans toucher le disque.
@@ -119,12 +120,22 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
         // Vider le pipe, même après une différence : le déchiffrement va ainsi
         // jusqu'au MAC global, et son erreur éventuelle est la vraie cause.
         let drained = std::io::copy(&mut pipe_reader, &mut std::io::sink());
-        decryption
+        repaired += decryption
             .join()
             .map_err(|_| anyhow::anyhow!("Panic du thread de déchiffrement"))??;
         drained.context("Lecture de l'archive déchiffrée")?;
-        comparison
+        comparison?;
+        ensure_intact(repaired)
     })
+}
+
+/// Un fichier qui vient d'être écrit ne devrait pas être déjà abîmé.
+fn ensure_intact(repaired: usize) -> Result<()> {
+    anyhow::ensure!(
+        repaired == 0,
+        "Le fichier chiffré est déjà abîmé ({repaired} bloc(s)) : vérifiez votre disque"
+    );
+    Ok(())
 }
 
 /// Compare une archive tar au dossier `dir`, dans les deux sens.

@@ -27,9 +27,17 @@ pub(super) struct Worker {
     /// Rang de l'élément en cours, à partir de 0.
     pub(super) current: Arc<AtomicUsize>,
     pub(super) cancel: Cancel,
+    pub(super) rx: mpsc::Receiver<Outcome>,
+}
+
+/// Ce que l'opération a donné.
+#[derive(Default)]
+pub(super) struct Outcome {
     /// Un résultat par élément traité, dans l'ordre du choix. Il en manque si
     /// l'utilisateur a annulé.
-    pub(super) rx: mpsc::Receiver<Vec<Result<String, String>>>,
+    pub(super) results: Vec<Result<String, String>>,
+    /// Fichiers chiffrés abîmés, mais déchiffrés sans perte.
+    pub(super) repaired: Vec<String>,
 }
 
 /// Messages à afficher après une opération.
@@ -37,6 +45,8 @@ pub(super) struct Worker {
 pub(super) struct Report {
     pub(super) done: Vec<String>,
     pub(super) failed: Vec<String>,
+    /// Fichiers chiffrés abîmés, mais déchiffrés sans perte.
+    pub(super) repaired: Vec<String>,
     /// Éléments non traités, après une annulation.
     pub(super) skipped: usize,
 }
@@ -99,9 +109,9 @@ impl eframe::App for App {
     /// Interroge le worker, même quand la fenêtre est cachée.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(w) = &self.worker {
-            if let Ok(results) = w.rx.try_recv() {
+            if let Ok(outcome) = w.rx.try_recv() {
                 self.worker = None;
-                self.finish(&results);
+                self.finish(outcome);
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(80));
             }
@@ -134,7 +144,7 @@ impl App {
                 ui.separator();
                 ui.add_space(10.0);
                 match self.report.clone() {
-                    Some(report) if report.is_success() => self.ui_done(ui, &report.done),
+                    Some(report) if report.is_success() => self.ui_done(ui, &report),
                     _ if self.selection.is_empty() => self.ui_start(ui),
                     report => self.ui_form(ui, &report.unwrap_or_default()),
                 }
@@ -172,13 +182,15 @@ impl App {
 
     /// Enregistre les résultats. Les éléments en échec ou non traités
     /// restent choisis.
-    fn finish(&mut self, results: &[Result<String, String>]) {
+    fn finish(&mut self, outcome: Outcome) {
+        let Outcome { results, repaired } = outcome;
         let mut report = Report {
             skipped: self.selection.len() - results.len(),
+            repaired,
             ..Default::default()
         };
         let alone = self.selection.len() == 1;
-        for (path, result) in self.selection.paths().zip(results) {
+        for (path, result) in self.selection.paths().zip(&results) {
             match result {
                 Ok(message) => report.done.push(message.clone()),
                 Err(message) if alone => report.failed.push(message.clone()),
@@ -194,7 +206,7 @@ impl App {
             self.password.zeroize();
             self.password_confirm.zeroize();
         } else {
-            self.selection.keep_failed(results);
+            self.selection.keep_failed(&results);
         }
         self.report = Some(report);
     }

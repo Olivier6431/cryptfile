@@ -18,22 +18,25 @@ use crate::util::Cancel;
 const MAX_CT_LEN: usize = CHUNK_SIZE + 2 * cipher::AEAD_TAG_SIZE;
 
 /// Vérifie le MAC global de tous les blocs, **sans rien déchiffrer**.
+///
+/// Retourne le nombre de blocs réparés par Reed-Solomon.
 pub(super) fn authenticate_chunks(
     reader: impl Read,
     chunks_len: u64,
     header: &Header,
     subkeys: &kdf::SubKeys,
     progress: Progress,
-) -> Result<()> {
+) -> Result<usize> {
     let mut chunks = ChunkReader::new(reader, chunks_len, header, subkeys)?;
     while chunks.next_chunk()?.is_some() {
         progress.advance(chunks.consumed)?;
     }
-    chunks.report_repairs();
-    Ok(())
+    Ok(chunks.repaired)
 }
 
 /// Déchiffre tous les blocs vers `output`, puis vérifie le MAC global.
+///
+/// Retourne le nombre de blocs réparés par Reed-Solomon.
 pub(in crate::pipeline) fn decrypt_chunks(
     reader: impl Read,
     mut output: impl Write,
@@ -41,7 +44,7 @@ pub(in crate::pipeline) fn decrypt_chunks(
     header: &Header,
     subkeys: &kdf::SubKeys,
     cancel: &Cancel,
-) -> Result<()> {
+) -> Result<usize> {
     let progress = Progress {
         cancel: Some(cancel),
         ..Default::default()
@@ -49,7 +52,7 @@ pub(in crate::pipeline) fn decrypt_chunks(
     let mut plain = PlainReader::new(reader, chunks_len, header, subkeys, progress)?;
     std::io::copy(&mut plain, &mut output)?;
     output.flush()?;
-    Ok(())
+    Ok(plain.chunks.repaired)
 }
 
 // ─── Progression ─────────────────────────────────────────────────────────────
@@ -190,21 +193,16 @@ impl<'a, R: Read> ChunkReader<'a, R> {
             .read_exact(&mut stored_tag)
             .context("Lecture du tag d'authentification")?;
         if !constant_eq(self.mac.finalize().as_bytes(), &stored_tag) {
-            self.report_repairs();
+            anyhow::ensure!(
+                self.corrupt == 0,
+                "Le fichier est trop abîmé pour être réparé ({} bloc(s) irréparable(s))",
+                self.corrupt
+            );
             anyhow::bail!(
                 "Tag d'authentification invalide : le fichier est corrompu ou a été altéré"
             );
         }
         Ok(())
-    }
-
-    fn report_repairs(&self) {
-        if self.repaired + self.corrupt > 0 {
-            eprintln!(
-                "[RS] {} bloc(s) réparé(s), {} irréparable(s)",
-                self.repaired, self.corrupt
-            );
-        }
     }
 }
 

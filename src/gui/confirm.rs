@@ -222,7 +222,7 @@ mod tests {
         let app = click(&file, "Supprimer");
         assert!(!app.confirming);
         let worker = app.worker.as_ref().expect("opération non lancée");
-        assert!(worker.rx.recv().unwrap()[0].is_ok());
+        assert!(worker.rx.recv().unwrap().results[0].is_ok());
         assert!(!file.exists());
     }
 }

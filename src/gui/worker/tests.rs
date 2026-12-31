@@ -21,6 +21,7 @@ fn job(path: &Path, action: Action, options: &Options) -> Job {
         password: Zeroizing::new("motdepasse".into()),
         options: options.clone(),
         cancel: Cancel::default(),
+        repaired: RefCell::default(),
     }
 }
 
@@ -243,6 +244,27 @@ fn every_option_reaches_the_file_and_opens_again() {
     assert!(run(&encrypted, Action::Decrypt, &Options::default()).is_err());
     run(&encrypted, Action::Decrypt, &all).unwrap();
     assert_eq!(fs::read(&file).unwrap(), b"secret");
+}
+
+#[test]
+fn repaired_files_are_named() {
+    let tmp = TempDir::new().unwrap();
+    let dir = sample(&tmp);
+    let options = Options {
+        per_file: true,
+        ..shredding()
+    };
+    run(&dir, Action::Encrypt, &options).unwrap();
+    // L'en-tête est toujours réparable : un seul octet abîmé dans `x`.
+    let damaged = dir.join("x.crypt");
+    let mut bytes = fs::read(&damaged).unwrap();
+    bytes[40] ^= 0xFF;
+    fs::write(&damaged, bytes).unwrap();
+
+    let job = job(&dir, Action::Decrypt, &options);
+    job.run(&ProgressBar::hidden()).unwrap();
+    assert_eq!(job.repaired.take(), ["x.crypt"]);
+    assert_eq!(fs::read(dir.join("x")).unwrap(), b"dans d");
 }
 
 #[test]

@@ -45,7 +45,11 @@ fn roundtrip(data: &[u8], flags: Flags) -> Vec<u8> {
 
     fs::write(&input, data).unwrap();
     encrypt(&input, &encrypted, &enc_cfg(flags), None).unwrap();
-    decrypt(&encrypted, &decrypted, &dec_cfg(), None).unwrap();
+    // Rien à réparer dans un fichier intact.
+    assert_eq!(
+        decrypt(&encrypted, &decrypted, &dec_cfg(), None).unwrap(),
+        0
+    );
     fs::read(&decrypted).unwrap()
 }
 

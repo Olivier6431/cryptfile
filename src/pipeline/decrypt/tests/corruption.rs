@@ -35,8 +35,14 @@ fn rs_repairs_corrupted_chunk_transparently() {
     fs::write(&enc, bytes).unwrap();
 
     // La parité RS répare ; AEAD et MAC global passent sur les bytes réparés.
-    decrypt(&enc, &dec, &dec_cfg(), None).unwrap();
+    let repaired = decrypt(&enc, &dec, &dec_cfg(), None).unwrap();
+    assert!(repaired >= 2, "la longueur et les données : {repaired}");
     assert_eq!(fs::read(&dec).unwrap(), data);
+
+    // Juste après un chiffrement, le même défaut protège l'original.
+    let config = enc_cfg(Flags::REED_SOLOMON);
+    let result = crate::pipeline::verify_encrypted(&input, &enc, &config);
+    assert!(format!("{:#}", result.unwrap_err()).contains("déjà abîmé"));
 }
 
 #[test]
@@ -54,7 +60,7 @@ fn header_corruption_repaired_transparently() {
     bytes[40] ^= 0xFF; // 1 byte dans le premier bloc d'en-tête.
     fs::write(&enc, bytes).unwrap();
 
-    decrypt(&enc, &dec, &dec_cfg(), None).unwrap();
+    assert_eq!(decrypt(&enc, &dec, &dec_cfg(), None).unwrap(), 1);
     assert_eq!(
         fs::read(&dec).unwrap(),
         b"donnees protegees par RS d'en-tete"

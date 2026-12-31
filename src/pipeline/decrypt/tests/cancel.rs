@@ -52,7 +52,7 @@ fn cancelling_a_file_leaves_nothing_behind() {
                 cancel,
                 ..dec_cfg()
             };
-            decrypt(&enc, &out, &config, None)
+            decrypt(&enc, &out, &config, None).map(drop)
         });
         assert_eq!(fs::read(&out).unwrap(), data);
     }
@@ -88,7 +88,7 @@ fn cancelling_a_folder_leaves_nothing_behind() {
             cancel,
             ..dec_cfg()
         };
-        decrypt(&enc, &out, &config, None)
+        decrypt(&enc, &out, &config, None).map(drop)
     });
     assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"fichier A");
 }

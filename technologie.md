@@ -201,6 +201,9 @@ L'en-tête est toujours protégé par Reed-Solomon, les blocs seulement avec
 l'option. Avec le déni plausible, l'ensemble est chiffré une seconde fois et
 précédé d'un sel et d'un nonce, soit 56 octets.
 
+`decrypt` retourne le nombre de blocs réparés, que l'interface signale. Un fichier
+déjà abîmé juste après son chiffrement bloque la suppression de l'original.
+
 Le détail des champs est dans `src/format/header.rs`.
 
 ## Organisation du code
