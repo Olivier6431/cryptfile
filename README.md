@@ -193,6 +193,7 @@ dépendances chaque lundi (`.github/workflows/`). macOS n'est pas testé.
 ## Licence
 
 cryptfile est un logiciel libre, distribué sous licence
-[GPL-3.0](LICENSE) (`GPL-3.0-only`), sans aucune garantie. Vous pouvez l'utiliser,
-l'étudier, le modifier et le partager. Si vous distribuez une version modifiée, son
-code doit être fourni sous la même licence.
+[GPL](LICENSE) version 3 ou, à votre choix, toute version ultérieure
+(`GPL-3.0-or-later`), sans aucune garantie. Vous pouvez l'utiliser, l'étudier, le
+modifier et le partager. Si vous distribuez une version modifiée, son code doit être
+fourni sous la même licence.
