@@ -35,7 +35,7 @@ nombre. **La résistance réelle dépend donc surtout du mot de passe.**
   fichiers en clair.
 - **Accès à la mémoire, au fichier de veille prolongée ou aux registres** pendant
   une opération.
-- **Contrainte exercée sur l'utilisateur** : `--deniable` rend le fichier semblable
+- **Contrainte exercée sur l'utilisateur** : le déni plausible rend le fichier semblable
   à des octets aléatoires, mais ne fournit pas de faux contenu à révéler.
 - **Récupération d'anciennes données sur un SSD** : seul le chiffrement du disque
   y répond.
@@ -45,9 +45,9 @@ nombre. **La résistance réelle dépend donc surtout du mot de passe.**
 
 ## Informations visibles
 
-Sans `--deniable`, chacun peut lire dans l'en-tête l'usage de cryptfile, les
+Sans déni plausible, chacun peut lire dans l'en-tête l'usage de cryptfile, les
 options, les réglages Argon2id et le commentaire. La taille du contenu est visible
-à peu de chose près, sauf avec `--pad`. Avec `--compress`, la taille révèle aussi à
+à peu de chose près, sauf si elle est masquée. Avec la compression, la taille révèle aussi à
 quel point le contenu se compresse.
 
 ## Comportement en cas d'erreur
@@ -55,7 +55,7 @@ quel point le contenu se compresse.
 - Rien n'est déchiffré ni écrit avant la vérification du MAC global de tout le
   fichier. Il est revérifié pendant le déchiffrement.
 - Une sortie existante n'est jamais remplacée sans demande explicite.
-- Avec `--shred`, la source est gardée si le fichier chiffré ne la restitue pas.
+- Avec la suppression de l'original, il est gardé si le fichier chiffré ne la restitue pas.
 - Un élément illisible dans un dossier provoque une erreur : il n'est pas ignoré.
 
 ## Risques connus et acceptés
@@ -67,4 +67,4 @@ quel point le contenu se compresse.
 | `reed-solomon` sans nouvelle version depuis 2018 | Il ne traite aucun secret, et l'AEAD contrôle son résultat. Le remplacer demande de garder le même encodage |
 | L'utilisateur peut baisser les réglages Argon2id | Choix explicite, jamais fait par défaut |
 | Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 31 décembre 2026 |
-| Fuzzing partiel | `--deniable`, les fichiers de plusieurs blocs et les liens symboliques hors Windows ne sont pas couverts (voir `technologie.md`) |
+| Fuzzing partiel | Le déni plausible, les fichiers de plusieurs blocs et les liens symboliques hors Windows ne sont pas couverts (voir `technologie.md`) |

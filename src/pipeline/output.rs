@@ -22,6 +22,13 @@ pub fn encrypted_path(input: &Path) -> PathBuf {
     path.into()
 }
 
+/// `file.txt` → `file.txt.bin`, qui ne révèle pas l'usage de cryptfile.
+pub fn neutral_path(input: &Path) -> PathBuf {
+    let mut path = input.as_os_str().to_owned();
+    path.push(".bin");
+    path.into()
+}
+
 /// `file.txt.crypt` → `file.txt`  |  `other` → `other.dec`
 pub fn decrypted_path(input: &Path) -> PathBuf {
     input.with_extension(if is_encrypted(input) { "" } else { "dec" })
@@ -58,8 +65,7 @@ pub(super) fn ensure_dir_available(output: &Path, overwrite: bool) -> Result<()>
 
 fn already_exists(output: &Path) -> anyhow::Error {
     anyhow::anyhow!(
-        "La sortie existe déjà : {}. Déplacez-la ou choisissez un autre nom \
-         (en ligne de commande, --force la remplace).",
+        "La sortie existe déjà : {}. Déplacez-la ou renommez-la.",
         output.display()
     )
 }

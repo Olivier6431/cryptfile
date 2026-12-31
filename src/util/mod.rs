@@ -1,4 +1,3 @@
-pub mod progress;
 pub mod secure_delete;
 
 pub use secure_delete::{OVERWRITE_PASSES, secure_delete, secure_delete_with_progress};

@@ -30,6 +30,10 @@ impl App {
         );
 
         let (text, color) = match &self.file {
+            Some(_) if self.adding_keyfiles => (
+                "🔑   Glissez le keyfile ici".to_owned(),
+                egui::Color32::from_rgb(255, 180, 50),
+            ),
             Some(p) => {
                 let icon = if p.is_dir() { "📁" } else { "📄" };
                 let name = p
@@ -108,39 +112,11 @@ impl App {
         ui.separator();
         ui.add_space(6.0);
 
-        // Options
-        if self.action == Action::Encrypt {
-            ui.checkbox(&mut self.compress, "Compression gzip");
-            ui.checkbox(
-                &mut self.reed_solomon,
-                "Reed-Solomon  (correction d'erreurs)",
-            );
-            ui.checkbox(
-                &mut self.paranoid,
-                "Mode paranoïaque  (AES-256-GCM + XChaCha20)",
-            );
-            ui.checkbox(
-                &mut self.shred_after,
-                "Supprimer l'original après chiffrement",
-            );
-            if self.shred_after {
-                ui.add_space(2.0);
-                ui.colored_label(
-                    egui::Color32::from_rgb(255, 180, 50),
-                    "⚠  Sans le mot de passe, le contenu sera irrécupérable.",
-                );
-            }
-        } else if self.action == Action::Decrypt {
-            ui.checkbox(
-                &mut self.shred_after,
-                "Supprimer le fichier .crypt après déchiffrement",
-            );
-        } else {
-            ui.colored_label(
-                egui::Color32::from_gray(160),
-                "ℹ  Écrasement aléatoire + suppression. Efficacité limitée sur SSD.",
-            );
+        if self.action != Action::Shred {
+            self.ui_keyfiles(ui);
+            ui.add_space(6.0);
         }
+        self.ui_options(ui);
         ui.add_space(12.0);
 
         // Barre de progression ou bouton

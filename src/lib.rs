@@ -13,5 +13,5 @@ pub mod crypto;
 pub mod format;
 /// Chiffrement, déchiffrement et vérification de fichiers complets.
 pub mod pipeline;
-/// Suppression de fichiers, synchronisation et progression.
+/// Suppression et synchronisation de fichiers.
 pub mod util;

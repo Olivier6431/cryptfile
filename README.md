@@ -1,8 +1,7 @@
 # cryptfile
 
-Outil de chiffrement de fichiers et de dossiers par mot de passe, écrit en Rust.
-Il s'utilise en ligne de commande (`cryptfile`) ou avec une interface graphique
-(`cryptfile-gui`).
+Logiciel graphique de chiffrement de fichiers et de dossiers par mot de passe,
+écrit en Rust.
 
 > ⚠️ **Projet en développement (0.1.0), sans audit de sécurité externe.**
 > Lisez les [limites connues](#limites-connues) avant de l'utiliser, et gardez
@@ -12,9 +11,8 @@ Il s'utilise en ligne de commande (`cryptfile`) ou avec une interface graphique
 
 - [Fonctionnalités](#fonctionnalités)
 - [Installation](#installation)
-- [Démarrage rapide](#démarrage-rapide)
-- [Ligne de commande](#ligne-de-commande)
-- [Interface graphique](#interface-graphique)
+- [Utilisation](#utilisation)
+- [Options](#options)
 - [Sécurité](#sécurité)
 - [Limites connues](#limites-connues)
 - [Développement](#développement)
@@ -42,132 +40,54 @@ Prérequis : [Rust](https://rustup.rs) 1.95 ou plus récent.
 cargo build --release
 ```
 
-Les deux programmes sont créés dans `target/release/` : `cryptfile` et
-`cryptfile-gui` (avec l'extension `.exe` sous Windows).
+Le programme est créé dans `target/release/` : `cryptfile` (`cryptfile.exe` sous
+Windows). Pour le compiler et l'ouvrir directement : `cargo run --release`.
 
-Les exemples ci-dessous supposent que `cryptfile` est dans votre `PATH`. Sinon,
-remplacez `cryptfile` par `cargo run --release --bin cryptfile --`.
+## Utilisation
 
-## Démarrage rapide
+1. Glissez un fichier ou un dossier dans la fenêtre.
+2. Vérifiez l'action : **Chiffrer**, **Déchiffrer** ou **Supprimer**.
+3. Saisissez le mot de passe. Un générateur est inclus pour le chiffrement.
+4. Cliquez sur le bouton en bas de la fenêtre.
 
-```sh
-# Chiffrer : crée rapport.pdf.crypt
-cryptfile encrypt rapport.pdf
-
-# Déchiffrer : recrée rapport.pdf
-cryptfile decrypt rapport.pdf.crypt
-```
-
-Le mot de passe est demandé sans être affiché.
+| Action | Résultat, à côté de l'original |
+|---|---|
+| Chiffrer `rapport.pdf` | `rapport.pdf.crypt` |
+| Chiffrer le dossier `photos` | `photos.crypt`, un seul fichier |
+| Déchiffrer `rapport.pdf.crypt` | `rapport.pdf` |
+| Déchiffrer un dossier | Chaque fichier `.crypt` du dossier, sur place |
 
 > ⚠️ **Mot de passe ou keyfile perdu = données perdues.** Il n'existe aucun
 > moyen de récupération.
 >
-> Un fichier de sortie existant n'est jamais remplacé, sauf avec `--force`.
+> Un fichier existant n'est jamais remplacé : déplacez-le d'abord.
 
-## Ligne de commande
+**Supprimer** écrase chaque fichier une fois avec des données aléatoires, le
+renomme, puis le supprime. Pour un dossier, les sous-dossiers vides restent. C'est
+irréversible, et peu efficace sur SSD : voir les [limites connues](#limites-connues).
 
-### `encrypt` : chiffrer
-
-```sh
-cryptfile encrypt <ENTRÉE> [SORTIE] [OPTIONS]
-```
-
-Sans `SORTIE`, le résultat est `<ENTRÉE>.crypt`.
+## Options
 
 | Option | Effet |
 |---|---|
-| `-k`, `--keyfile <FILE>` | Exige ce keyfile (option répétable) |
-| `--keyfile-ordered` | L'ordre des keyfiles compte |
-| `-P`, `--paranoid` | Double chiffrement et Argon2id renforcé |
-| `-r`, `--reed-solomon` | Ajoute de quoi réparer de petites corruptions (environ +6 %) |
-| `-z`, `--compress` | Compresse avant de chiffrer |
-| `--pad` | Masque la taille réelle (incompatible avec `--deniable`) |
-| `--deniable` | Sortie semblable à des octets aléatoires |
-| `--comment <TEXTE>` | Ajoute un commentaire, **lisible par tous** hors mode `--deniable` |
-| `--per-file` | Dossier : chiffre chaque fichier séparément |
-| `-f`, `--force` | Remplace la sortie si elle existe déjà |
-| `-s`, `--shred` | Supprime la source, après avoir vérifié que le fichier chiffré la restitue |
-| `--argon2-memory <KIO>` | Mémoire Argon2id, en Kio |
-| `--argon2-iter <N>` | Nombre de passes Argon2id |
-| `-p`, `--password <MDP>` | Déconseillé : visible dans l'historique et les processus |
+| Keyfiles | Fichiers exigés en plus du mot de passe. Cliquez sur **Ajouter**, puis glissez-les |
+| L'ordre des keyfiles compte | Il faudra les donner dans le même ordre |
+| Chiffrer chaque fichier séparément | Dossier : les noms et l'arborescence restent visibles |
+| Compression gzip | Réduit la taille |
+| Reed-Solomon | Répare de petites corruptions (environ +6 %) |
+| Mode paranoïaque | Double chiffrement et Argon2id renforcé |
+| Masquer la taille réelle | Arrondit la taille du fichier |
+| Déni plausible | Résultat semblable à des octets aléatoires |
+| Supprimer l'original | Seulement après avoir vérifié que le fichier chiffré le restitue |
 
-Avec `--shred`, l'original est conservé si la vérification échoue. Elle rallonge
-l'opération et ne remplace pas une sauvegarde.
+Au déchiffrement, tout est détecté automatiquement, sauf les keyfiles, à fournir.
+Toute suppression demande une confirmation et ne remplace pas une sauvegarde.
 
-Exemples :
+### Déni plausible
 
-```sh
-# Dossier complet : crée photos.crypt
-cryptfile encrypt photos
-
-# Mot de passe + keyfile, mode paranoïaque
-cryptfile encrypt secret.txt --paranoid --keyfile cle.bin
-
-# Archive de longue durée
-cryptfile encrypt archive.zip --reed-solomon
-
-# Déni plausible, avec un nom de sortie neutre
-cryptfile encrypt secret.txt donnees.bin --deniable
-```
-
-### `decrypt` : déchiffrer
-
-```sh
-cryptfile decrypt <ENTRÉE> [SORTIE] [OPTIONS]
-```
-
-Sans `SORTIE`, le suffixe `.crypt` est retiré. Si le fichier n'a pas ce suffixe,
-son extension est remplacée par `.dec`.
-
-| Option | Effet |
-|---|---|
-| `-k`, `--keyfile <FILE>` | Keyfile utilisé au chiffrement (répétable) |
-| `-f`, `--force` | Remplace la sortie si elle existe déjà |
-| `-s`, `--shred` | Supprime le fichier chiffré après un déchiffrement réussi |
-| `-p`, `--password <MDP>` | Déconseillé, comme pour `encrypt` |
-
-Les autres réglages (mode paranoïaque, compression, ordre des keyfiles, déni
-plausible…) sont détectés automatiquement. Si l'ordre des keyfiles compte,
-donnez-les dans le même ordre qu'au chiffrement.
-
-```sh
-# Restaurer un dossier
-cryptfile decrypt photos.crypt photos-restaurees
-
-# Avec un keyfile
-cryptfile decrypt secret.txt.crypt --keyfile cle.bin
-```
-
-Si `ENTRÉE` est un dossier, tous les fichiers `.crypt` qu'il contient sont
-déchiffrés sur place.
-
-### `shred` : supprimer
-
-```sh
-cryptfile shred <FICHIERS>...
-```
-
-Écrase chaque fichier une fois avec des données aléatoires, le renomme, puis le
-supprime. **L'opération est irréversible et ne demande pas de confirmation.**
-Son efficacité est limitée sur SSD : voir les [limites connues](#limites-connues).
-
-## Interface graphique
-
-```sh
-cargo run --release --bin cryptfile-gui
-```
-
-Glissez un fichier ou un dossier dans la fenêtre, choisissez l'action, puis
-saisissez le mot de passe. Un générateur de mots de passe est inclus.
-
-Différences avec la ligne de commande :
-
-- Un dossier est chiffré **fichier par fichier** : les noms et l'arborescence
-  restent visibles.
-- Les keyfiles, `--pad`, `--deniable` et les commentaires ne sont pas proposés.
-- Une sortie existante est toujours refusée : déplacez-la d'abord.
-- Toute suppression demande une confirmation.
+`rapport.pdf` devient `rapport.pdf.bin`. Donnez-lui ensuite un nom neutre. Comme
+rien ne le distingue, choisissez vous-même **Déchiffrer** après l'avoir glissé. Le
+résultat porte l'extension `.dec` : remettez l'extension d'origine.
 
 ## Sécurité
 
@@ -184,9 +104,9 @@ Les algorithmes, leurs réglages et le format de fichier sont décrits dans
 ### Ce que cryptfile ne protège pas
 
 - Un ordinateur infecté (virus, enregistreur de frappe) ou un mot de passe faible.
-- Les métadonnées de l'en-tête, hors `--deniable` : usage de cryptfile, options
+- Les métadonnées de l'en-tête, hors déni plausible : usage de cryptfile, options
   choisies, réglages Argon2id et commentaire.
-- La taille approximative du contenu, sauf avec `--pad`.
+- La taille approximative du contenu, sauf si elle est masquée.
 
 ### Bonnes pratiques
 
@@ -197,13 +117,12 @@ Les algorithmes, leurs réglages et le format de fichier sont décrits dans
 
 ## Limites connues
 
-- **Anciens fichiers `--deniable`** : ceux créés avant la correction de
+- **Anciens fichiers en déni plausible** : ceux créés avant la correction de
   l'enveloppe s'ouvrent toujours, mais un attaquant peut y tester des mots de passe
   sans le keyfile et à moindre coût. Déchiffrez-les puis chiffrez-les à nouveau.
-- **`--deniable` est lent** : il utilise toujours 1 Gio de mémoire, et
-  `--argon2-memory` et `--argon2-iter` ne peuvent pas dépasser le mode paranoïaque.
-- **`--deniable` est fragile** : si les 56 premiers octets sont abîmés, le fichier
-  est irrécupérable.
+- **Le déni plausible est lent** : il utilise toujours 1 Gio de mémoire.
+- **Le déni plausible est fragile** : si les 56 premiers octets sont abîmés, le
+  fichier est irrécupérable.
 - **Suppression non garantie sur SSD** : le disque peut conserver d'anciennes
   copies des données. Seul le chiffrement du disque protège vraiment.
 - **Arrêt brutal pendant un déchiffrement** : il peut laisser en clair un fichier

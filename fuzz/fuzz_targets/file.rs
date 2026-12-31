@@ -124,7 +124,7 @@ fuzz_target!(|input: Input| {
         None => original.clone(),
     };
     for (position, mask) in input.edits {
-        // L'identifiant reste intact : sinon, le mode `--deniable` est essayé et
+        // L'identifiant reste intact : sinon, le déni plausible est essayé et
         // chaque test coûterait 1 Gio.
         let position = position as usize;
         if (9..file.len()).contains(&position) {

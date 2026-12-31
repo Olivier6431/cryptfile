@@ -7,7 +7,7 @@ use crate::app::{Action, App};
 impl App {
     /// Lance l'opération, ou demande d'abord confirmation si elle supprime.
     pub(super) fn request_launch(&mut self) {
-        if self.action == Action::Shred || self.shred_after {
+        if self.action == Action::Shred || self.options.shred_after {
             self.confirming = true;
         } else {
             self.launch_worker();
@@ -28,10 +28,14 @@ impl App {
             (Action::Encrypt, false) => {
                 "L'original sera supprimé une fois le fichier chiffré vérifié."
             }
+            (Action::Encrypt, true) if !self.options.per_file => {
+                "Le dossier et tout son contenu seront supprimés une fois le fichier \
+                 chiffré vérifié."
+            }
             (Action::Encrypt, true) => {
                 "Chaque original sera supprimé une fois son fichier chiffré vérifié."
             }
-            (Action::Decrypt, false) => "Le fichier .crypt sera supprimé après déchiffrement.",
+            (Action::Decrypt, false) => "Le fichier chiffré sera supprimé après déchiffrement.",
             (Action::Decrypt, true) => {
                 "Les fichiers .crypt de ce dossier seront supprimés après déchiffrement."
             }
@@ -79,6 +83,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::options::Options;
 
     #[test]
     fn deleting_always_asks_first() {
@@ -94,7 +99,10 @@ mod tests {
             let mut app = App {
                 file: Some(file.clone()),
                 action,
-                shred_after,
+                options: Options {
+                    shred_after,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             app.request_launch();

@@ -1,0 +1,145 @@
+//! Opérations complètes, telles que l'interface les lance.
+
+use std::fs;
+
+use tempfile::TempDir;
+
+use super::*;
+
+fn run(path: &Path, action: Action, options: &Options) -> Result<String> {
+    let job = Job {
+        path: path.to_path_buf(),
+        action,
+        password: Zeroizing::new("motdepasse".into()),
+        options: options.clone(),
+    };
+    job.run(&ProgressBar::hidden())
+}
+
+/// Un dossier `d` contenant `x` et `cle`.
+fn sample(tmp: &TempDir) -> PathBuf {
+    let dir = tmp.path().join("d");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("x"), b"dans d").unwrap();
+    fs::write(dir.join("cle"), b"cle").unwrap();
+    dir
+}
+
+fn shredding() -> Options {
+    Options {
+        shred_after: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn deleted_sources_can_be_restored() {
+    let tmp = TempDir::new().unwrap();
+    let (dir, file) = (sample(&tmp), tmp.path().join("a.txt"));
+    fs::write(&file, b"seul").unwrap();
+
+    for path in [&dir, &file] {
+        run(path, Action::Encrypt, &shredding()).unwrap();
+        assert!(!path.exists());
+        let encrypted = encrypted_path(path);
+        run(&encrypted, Action::Decrypt, &shredding()).unwrap();
+        assert!(!encrypted.exists());
+    }
+    assert_eq!(fs::read(dir.join("x")).unwrap(), b"dans d");
+    assert_eq!(fs::read(&file).unwrap(), b"seul");
+}
+
+#[test]
+fn folder_can_be_processed_file_by_file() {
+    let tmp = TempDir::new().unwrap();
+    let dir = sample(&tmp);
+    let options = Options {
+        per_file: true,
+        ..shredding()
+    };
+    run(&dir, Action::Encrypt, &options).unwrap();
+    assert!(dir.join("x.crypt").exists() && !dir.join("x").exists());
+    run(&dir, Action::Decrypt, &options).unwrap();
+    assert_eq!(fs::read(dir.join("x")).unwrap(), b"dans d");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+}
+
+#[test]
+fn existing_output_stops_the_folder_before_any_change() {
+    let tmp = TempDir::new().unwrap();
+    let dir = sample(&tmp);
+    fs::write(dir.join("x.crypt"), b"ancien").unwrap();
+    let options = Options {
+        per_file: true,
+        ..shredding()
+    };
+    assert!(run(&dir, Action::Encrypt, &options).is_err());
+    assert!(run(&dir, Action::Decrypt, &options).is_err());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+    assert_eq!(fs::read(dir.join("x.crypt")).unwrap(), b"ancien");
+}
+
+#[test]
+fn keyfile_inside_the_deleted_folder_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let dir = sample(&tmp);
+    for per_file in [false, true] {
+        let options = Options {
+            per_file,
+            keyfiles: vec![dir.join("cle")],
+            ..shredding()
+        };
+        assert!(run(&dir, Action::Encrypt, &options).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn every_option_reaches_the_file_and_opens_again() {
+    let tmp = TempDir::new().unwrap();
+    let file = tmp.path().join("a.txt");
+    let keyfiles = vec![tmp.path().join("k1"), tmp.path().join("k2")];
+    fs::write(&file, b"secret").unwrap();
+    fs::write(&keyfiles[0], b"cle 1").unwrap();
+    fs::write(&keyfiles[1], b"cle 2").unwrap();
+    let all = Options {
+        compress: true,
+        reed_solomon: true,
+        paranoid: true,
+        pad: true,
+        keyfiles: keyfiles.clone(),
+        keyfile_ordered: true,
+        ..Default::default()
+    };
+    run(&file, Action::Encrypt, &all).unwrap();
+    fs::remove_file(&file).unwrap();
+
+    let encrypted = encrypted_path(&file);
+    let bytes = fs::read(&encrypted).unwrap();
+    let header = cryptfile::format::header::Header::read_from(&mut &bytes[..]).unwrap();
+    assert_eq!(header.flags, Flags::all() - Flags::ARCHIVE);
+    assert_eq!(header.argon2_mem_kib, KdfParams::paranoid().memory_kib);
+
+    let mut wrong = all.clone();
+    wrong.keyfiles.reverse();
+    assert!(run(&encrypted, Action::Decrypt, &wrong).is_err());
+    assert!(run(&encrypted, Action::Decrypt, &Options::default()).is_err());
+    run(&encrypted, Action::Decrypt, &all).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"secret");
+}
+
+#[test]
+fn deniable_output_has_no_revealing_extension() {
+    let tmp = TempDir::new().unwrap();
+    let file = tmp.path().join("a.txt");
+    fs::write(&file, b"secret").unwrap();
+    let options = Options {
+        deniable: true,
+        ..Default::default()
+    };
+    run(&file, Action::Encrypt, &options).unwrap();
+    let hidden = tmp.path().join("a.txt.bin");
+    run(&hidden, Action::Decrypt, &Options::default()).unwrap();
+    assert_eq!(fs::read(tmp.path().join("a.txt.dec")).unwrap(), b"secret");
+}

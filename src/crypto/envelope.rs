@@ -36,7 +36,7 @@
 //! inhérent au mode déniable — ajouter de la parité Reed-Solomon y créerait
 //! une structure détectable, brisant l'indistinguabilité recherchée. Le mode
 //! déniable privilégie donc la dissimulation à la résilience ; pour un fichier
-//! critique à archiver longtemps, préférer le mode normal avec `--reed-solomon`.
+//! critique à archiver longtemps, préférer le mode normal avec Reed-Solomon.
 
 use std::io::{Read, Seek, SeekFrom, Write};
 
@@ -82,7 +82,7 @@ pub fn ensure_covers(inner: &KdfParams) -> Result<()> {
     let cost = |p: &KdfParams| u64::from(p.memory_kib) * u64::from(p.iterations);
     anyhow::ensure!(
         inner.memory_kib <= max.memory_kib && cost(inner) <= cost(&max),
-        "Avec --deniable, Argon2id est limité à {} Kio et {} passes",
+        "Avec le déni plausible, Argon2id est limité à {} Kio et {} passes",
         max.memory_kib,
         max.iterations
     );

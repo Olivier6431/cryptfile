@@ -61,7 +61,7 @@ fn every_modified_byte_is_repaired_or_refused() {
             "v2_reed_solomon.crypt" => file.len() - 32,
             _ => header,
         };
-        // L'identifiant reste intact : sinon, `--deniable` est essayé (1 Gio).
+        // L'identifiant reste intact : sinon, le déni plausible est essayé (1 Gio).
         for position in 9..file.len() {
             let mut modified = file.clone();
             modified[position] ^= 0x41;

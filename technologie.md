@@ -10,7 +10,6 @@ programme, voir le [README](README.md).
 | Langage | Rust, édition 2024 |
 | Chiffrement | XChaCha20-Poly1305, plus AES-256-GCM en mode paranoïaque |
 | Mot de passe vers clé | Argon2id |
-| Ligne de commande | `clap` |
 | Interface graphique | `eframe` / `egui` |
 
 Rust évite par conception une grande partie des erreurs mémoire, fréquentes dans
@@ -39,7 +38,7 @@ Chiffrer deux fois le même fichier donne donc deux résultats différents.
 |---|---|---|
 | XChaCha20-Poly1305 | `chacha20poly1305` | Chiffre et authentifie chaque bloc de 1 Mio |
 | AES-256-GCM | `aes-gcm` | Première couche du mode paranoïaque |
-| XChaCha20 | `chacha20` | Enveloppe du mode `--deniable` |
+| XChaCha20 | `chacha20` | Enveloppe du déni plausible |
 | Argon2id | `argon2` | Rend chaque essai de mot de passe coûteux |
 | HKDF-SHA3-256 | `hkdf`, `sha3` | Dérive une clé distincte par usage |
 | SHA3-256 | `sha3` | Hache les keyfiles |
@@ -98,7 +97,7 @@ plus de mémoire que le mode standard.
 Les réglages lus dans un fichier sont bornés (4 Gio, 64 passes), pour limiter
 l'effet d'un fichier piégé.
 
-### Enveloppe `--deniable`
+### Enveloppe du déni plausible
 
 Sa clé dépend du mot de passe et des keyfiles, toujours avec les réglages
 paranoïaques : aucun réglage ne peut être écrit en clair dans le fichier. Tester
@@ -165,21 +164,18 @@ déjà : il peut contenir d'autres fichiers.
 
 ### Vérification avant suppression
 
-Avec `--shred` au chiffrement, ou l'option équivalente de l'interface, le fichier
-chiffré est relu, déchiffré en mémoire et comparé à la source par une empreinte
+Si la suppression de l'original est demandée au chiffrement, le fichier chiffré est relu, déchiffré en mémoire et comparé à la source par une empreinte
 BLAKE3. Pour un dossier, un fichier absent de l'archive bloque aussi la
 suppression, tout comme un keyfile placé dans la source.
 
 Cela ajoute un calcul Argon2id et une lecture complète. La relecture peut venir du
 cache du système : un défaut physique du disque peut échapper au contrôle.
 
-## Interfaces et outils
+## Interface et outils
 
 | Crate | Rôle |
 |---|---|
-| `clap` | Commandes, options et aide |
-| `rpassword` | Saisie masquée du mot de passe |
-| `indicatif` | Barres de progression |
+| `indicatif` | Suivi de la progression |
 | `eframe` | Fenêtre et interface graphique, affichage par `glow` (OpenGL) |
 | `anyhow` | Messages d'erreur avec contexte |
 | `bitflags` | Options stockées dans l'en-tête |
@@ -194,11 +190,11 @@ En-tête   identifiant, version, options, commentaire, réglages Argon2id,
           sels, nonces, hachages de vérification, somme de contrôle
 Blocs     [longueur][données chiffrées]   répété pour chaque Mio
 Tag       32 octets, BLAKE3 avec clé
-Padding   présent uniquement avec --pad
+Padding   présent uniquement si la taille est masquée
 ```
 
 L'en-tête est toujours protégé par Reed-Solomon, les blocs seulement avec
-`--reed-solomon`. Avec `--deniable`, l'ensemble est chiffré une seconde fois et
+l'option. Avec le déni plausible, l'ensemble est chiffré une seconde fois et
 précédé d'un sel et d'un nonce, soit 56 octets.
 
 Le détail des champs est dans `src/format/header.rs`.
@@ -207,13 +203,11 @@ Le détail des champs est dans `src/format/header.rs`.
 
 ```text
 src/
-├── main.rs       point d'entrée de la ligne de commande
-├── cli/          options et commandes
-├── bin/gui/      interface graphique
+├── gui/          interface graphique, seul programme
 ├── crypto/       chiffrement, clés, keyfiles, enveloppe déniable
 ├── format/       en-tête et Reed-Solomon
 ├── pipeline/     chiffrement, déchiffrement, archivage, vérification, sorties
-└── util/         progression et suppression de fichiers
+└── util/         suppression et synchronisation de fichiers
 ```
 
 `tests/fixtures/` contient des fichiers créés par d'anciennes versions, pour
@@ -258,7 +252,7 @@ exemple le contrôle du MAC global dans une copie du projet. Une cible qui ne tr
 rien peut simplement mal tester.
 
 Non couverts : les liens symboliques sous Linux et macOS, les fichiers de plusieurs
-blocs et l'enveloppe `--deniable`, trop lente à tester ainsi (1 Gio par essai).
+blocs et l'enveloppe du déni plausible, trop lente à tester ainsi (1 Gio par essai).
 
 ## Et le post-quantique ?
 

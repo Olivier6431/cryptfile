@@ -7,6 +7,10 @@ use eframe::egui;
 use indicatif::ProgressBar;
 use zeroize::{Zeroize, Zeroizing};
 
+use cryptfile::pipeline::output::is_encrypted;
+
+use crate::options::Options;
+
 #[derive(Default, PartialEq, Clone, Copy)]
 pub(super) enum Action {
     #[default]
@@ -32,11 +36,9 @@ pub(super) struct App {
     pub(super) password_confirm: Zeroizing<String>,
     pub(super) show_password: bool,
 
-    // Options de chiffrement
-    pub(super) compress: bool,
-    pub(super) reed_solomon: bool,
-    pub(super) paranoid: bool,
-    pub(super) shred_after: bool,
+    pub(super) options: Options,
+    /// Le prochain fichier déposé est un keyfile.
+    pub(super) adding_keyfiles: bool,
 
     // Générateur de mot de passe
     pub(super) gen_len: usize,
@@ -59,10 +61,8 @@ impl Default for App {
             password: Zeroizing::default(),
             password_confirm: Zeroizing::default(),
             show_password: false,
-            compress: false,
-            reed_solomon: false,
-            paranoid: false,
-            shred_after: false,
+            options: Options::default(),
+            adding_keyfiles: false,
             gen_len: 20,
             gen_symbols: true,
             generated_password: None,
@@ -97,27 +97,15 @@ impl App {
 
         // Fichier ou dossier glissé-déposé. À ne pas déplacer dans `logic` :
         // fenêtre cachée, les anciens événements y seraient relus en boucle.
-        ctx.input(|i| {
-            if let Some(dropped) = i.raw.dropped_files.first() {
-                let path = dropped.path();
-                let is_crypt = path.to_string_lossy().ends_with(".crypt");
-                self.action = if is_crypt {
-                    Action::Decrypt
-                } else {
-                    Action::Encrypt
-                };
-                self.file = Some(path.to_path_buf());
-                self.status = None;
-                // Ces choix ne valent que pour le fichier précédent.
-                self.confirming = false;
-                self.shred_after = false;
-                // zeroize() écrase le contenu avant de vider (contrairement
-                // à clear(), qui laisse les bytes dans le buffer).
-                self.password.zeroize();
-                self.password_confirm.zeroize();
-                self.generated_password = None;
-            }
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            let files = i.raw.dropped_files.iter();
+            files.map(|f| f.path().to_path_buf()).collect()
         });
+        if self.adding_keyfiles && !dropped.is_empty() {
+            self.add_keyfiles(dropped);
+        } else if let Some(path) = dropped.into_iter().next() {
+            self.select(path);
+        }
 
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -137,6 +125,26 @@ impl App {
         });
 
         self.ui_confirmation(ctx);
+    }
+
+    /// Choisit le fichier ou le dossier à traiter.
+    fn select(&mut self, path: PathBuf) {
+        self.action = if is_encrypted(&path) {
+            Action::Decrypt
+        } else {
+            Action::Encrypt
+        };
+        self.file = Some(path);
+        self.status = None;
+        // Ces choix ne valent que pour le fichier précédent.
+        self.confirming = false;
+        self.options.shred_after = false;
+        self.options.keyfiles.clear();
+        // zeroize() écrase le contenu avant de vider (contrairement à clear(),
+        // qui laisse les bytes dans le buffer).
+        self.password.zeroize();
+        self.password_confirm.zeroize();
+        self.generated_password = None;
     }
 }
 
@@ -178,7 +186,11 @@ mod tests {
                 password: secret.clone(),
                 password_confirm: secret.clone(),
                 generated_password: Some(secret),
-                shred_after: true,
+                options: Options {
+                    shred_after: true,
+                    keyfiles: vec!["cle".into()],
+                    ..Default::default()
+                },
                 confirming: true,
                 ..Default::default()
             };
@@ -187,8 +199,24 @@ mod tests {
             assert_eq!(app.file.as_deref(), Some(Path::new(name)));
             assert!(app.password.is_empty() && app.password_confirm.is_empty());
             assert!(app.generated_password.is_none());
-            assert!(!app.shred_after && !app.confirming);
+            assert!(!app.options.shred_after && !app.confirming);
+            assert!(app.options.keyfiles.is_empty());
         }
+    }
+
+    #[test]
+    fn dropped_keyfiles_do_not_replace_the_file() {
+        let mut app = App {
+            file: Some("a.txt".into()),
+            password: Zeroizing::new("secret".into()),
+            adding_keyfiles: true,
+            ..Default::default()
+        };
+        show_frame(&mut app, Some("cle"));
+        assert_eq!(app.file.as_deref(), Some(Path::new("a.txt")));
+        assert_eq!(app.options.keyfiles, [Path::new("cle")]);
+        assert_eq!(*app.password, "secret");
+        assert!(!app.adding_keyfiles);
     }
 
     #[test]

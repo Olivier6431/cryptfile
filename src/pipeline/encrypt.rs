@@ -151,7 +151,7 @@ fn check_request(output: &Path, config: &EncryptConfig) -> Result<()> {
         // trahirait l'enveloppe censée ressembler à des octets aléatoires.
         anyhow::ensure!(
             !config.flags.contains(Flags::PADDED),
-            "--pad et --deniable sont incompatibles"
+            "Le masquage de la taille et le déni plausible sont incompatibles"
         );
         envelope::ensure_covers(&config.kdf_params)?;
     }

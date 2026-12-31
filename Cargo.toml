@@ -30,11 +30,9 @@ region = "3"
 # Comparaisons à temps constant (anti timing-attack), garanties contre l'optimiseur
 subtle = "2"
 
-# CLI & UX
-clap       = { version = "4", features = ["derive"] }
+# Progression et erreurs
 indicatif  = "0.18"
 anyhow     = "1"
-rpassword  = "7"
 
 # GUI
 eframe = { version = "0.38", default-features = false, features = [
@@ -59,8 +57,8 @@ tar = "0.4.45" # antérieures : RUSTSEC-2026-0067 et 0068
 walkdir = "2"
 
 [[bin]]
-name = "cryptfile-gui"
-path = "src/bin/gui/main.rs"
+name = "cryptfile"
+path = "src/gui/main.rs"
 
 [dev-dependencies]
 tempfile = "3"

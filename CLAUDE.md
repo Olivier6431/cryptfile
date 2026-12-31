@@ -21,6 +21,9 @@ messages et documentation en français ; identifiants en anglais.
 
 ## Objectif : protéger ses propres fichiers
 
+Logiciel uniquement graphique : ne recrée pas de ligne de commande sans demande
+explicite.
+
 La priorité est un chiffrement par mot de passe solide, pour les fichiers de
 l'utilisateur. Renforce l'existant avant d'ajouter des fonctions : vecteurs de
 test officiels, modèle de menace, cas d'erreur.
@@ -42,7 +45,7 @@ indépendante et que son format soit stabilisé. Au 31 décembre 2026, `ml-kem` 
 
 - Pas de cryptographie maison : utilise des bibliothèques maintenues.
 - Les fichiers v2 restent déchiffrables. Tout changement de format incrémente la
-  version ; `--deniable` n'en a pas de lisible, donc essaie aussi l'ancien format.
+  version ; le déni plausible n'en a pas de lisible, donc essaie aussi l'ancien format.
   Ne régénère pas `tests/fixtures/`, ajoutes-y un fichier par nouveau format.
 - Aléa : `OsRng`. Ne réutilise jamais un couple clé/nonce.
 - Secrets dans `Secret` ou `Zeroizing`, jamais dans un log ou une erreur.
@@ -226,4 +229,4 @@ ou justifier explicitement les exceptions.
 Ne jamais considérer une tâche comme terminée tant que les
 vérifications obligatoires n'ont pas été validées.
 
-Essayer les commandes de cryptfile uniquement sur des fichiers jetables.
+Essayer cryptfile uniquement sur des fichiers jetables.
