@@ -42,21 +42,25 @@ impl App {
                 ui.add_space(4.0);
                 ui.checkbox(
                     &mut self.options.shred_after,
-                    "Supprimer l'original une fois le résultat vérifié",
+                    "Supprimer les originaux une fois le résultat vérifié",
                 );
             }
             Action::Decrypt => {
-                if self.needs_keyfile() {
-                    ui.strong("🔑  Ce fichier demande un fichier-clé");
+                if self.selection.needs_keyfile() {
+                    ui.strong(if self.selection.len() == 1 {
+                        "🔑  Ce fichier demande un fichier-clé"
+                    } else {
+                        "🔑  Au moins un fichier demande un fichier-clé"
+                    });
                     self.ui_keyfiles(ui);
-                } else if self.source_flags.is_none() {
+                } else if self.selection.has_unknown() {
                     // Dossier ou déni plausible : impossible de le savoir.
                     ui.collapsing("J'ai utilisé un fichier-clé", |ui| self.ui_keyfiles(ui));
                 }
                 ui.add_space(4.0);
                 ui.checkbox(
                     &mut self.options.shred_after,
-                    "Supprimer le fichier chiffré ensuite",
+                    "Supprimer les fichiers chiffrés ensuite",
                 );
             }
             Action::Shred => {
@@ -73,11 +77,11 @@ impl App {
     }
 
     fn ui_advanced(&mut self, ui: &mut egui::Ui) {
-        let is_dir = self.file.as_ref().is_some_and(|p| p.is_dir());
+        let has_dir = self.selection.has_dir();
         let options = &mut self.options;
 
-        if is_dir {
-            let label = "Un résultat par fichier, au lieu d'un seul";
+        if has_dir {
+            let label = "Dossier : un résultat par fichier, au lieu d'un seul";
             ui.add_enabled(
                 !options.deniable,
                 egui::Checkbox::new(&mut options.per_file, label),

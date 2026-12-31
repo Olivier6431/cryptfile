@@ -13,12 +13,18 @@ use cryptfile::pipeline::{
     DecryptConfig, EncryptConfig, decrypt, encrypt, encrypt_dir, ensure_keyfiles_outside,
     verify_encrypted,
 };
-use cryptfile::util::{fsync_tree, list_files, secure_delete, secure_delete_with_progress};
+use cryptfile::util::{
+    Cancel, Cancelled, Leftover, fsync_tree, is_cancelled, list_files, remove_empty_tree,
+    secure_delete, secure_delete_with_progress,
+};
 
 use super::planned_output;
 use crate::app::Action;
 use crate::options::Options;
 use crate::widgets::name;
+
+/// Nombre d'erreurs détaillées pour un même dossier.
+const SHOWN_ERRORS: usize = 5;
 
 /// Demande figée au lancement : l'interface peut changer pendant l'opération.
 pub(super) struct Job {
@@ -27,6 +33,7 @@ pub(super) struct Job {
     /// Copie zéroïsée à la fin de l'opération.
     pub(super) password: Zeroizing<String>,
     pub(super) options: Options,
+    pub(super) cancel: Cancel,
 }
 
 impl Job {
@@ -44,6 +51,43 @@ impl Job {
             }
             Action::Shred => self.shred(pb),
         }
+    }
+
+    /// Texte de l'erreur à afficher.
+    pub(super) fn message(&self, error: &anyhow::Error) -> String {
+        // Une annulation ne montre pas l'étape interrompue, sauf s'il en reste
+        // quelque chose.
+        if is_cancelled(error) && !error.is::<Leftover>() {
+            return "Annulé, rien n'a été modifié.".into();
+        }
+        format!("{error:#}")
+    }
+
+    /// Erreur au milieu d'un dossier traité fichier par fichier.
+    fn stopped(&self, error: anyhow::Error, done: usize, total: usize) -> anyhow::Error {
+        if done == 0 || !is_cancelled(&error) {
+            return error;
+        }
+        let text = format!("Annulé : {done} fichier(s) déjà traité(s) sur {total}.");
+        Leftover(text).into()
+    }
+
+    /// Vérifie `output` avant la suppression de `source`.
+    pub(super) fn verify(
+        &self,
+        source: &Path,
+        output: &Path,
+        config: &EncryptConfig,
+    ) -> Result<()> {
+        let result = verify_encrypted(source, output, config);
+        if result.as_ref().is_err_and(is_cancelled) {
+            let text = format!(
+                "Annulé pendant la vérification : l'original est gardé, et « {} » aussi.",
+                name(output)
+            );
+            return Err(Leftover(text).into());
+        }
+        result
     }
 
     fn output(&self) -> Result<PathBuf> {
@@ -72,6 +116,7 @@ impl Job {
                 KdfParams::standard()
             },
             deniable: options.deniable,
+            cancel: self.cancel.clone(),
             ..Default::default()
         }
     }
@@ -95,7 +140,8 @@ impl Job {
             encrypt(path, &output, &config, Some(pb))?;
         }
         if self.options.shred_after {
-            verify_encrypted(path, &output, &config)?;
+            // Une fois commencée, la suppression n'est plus annulable.
+            self.verify(path, &output, &config)?;
             if path.is_dir() {
                 for file in list_files(path)? {
                     secure_delete(&file)?;
@@ -121,13 +167,9 @@ impl Job {
         }
 
         pb.set_length(files.len().max(1) as u64);
-        for file in &files {
-            let output = encrypted_path(file);
-            encrypt(file, &output, &config, None)?;
-            if self.options.shred_after {
-                verify_encrypted(file, &output, &config)?;
-                secure_delete(file)?;
-            }
+        for (done, file) in files.iter().enumerate() {
+            self.encrypt_in_place(file, &config)
+                .map_err(|e| self.stopped(e, done, files.len()))?;
             pb.inc(1);
         }
         let folder = name(&self.path);
@@ -135,6 +177,16 @@ impl Job {
             "{} fichier(s) chiffré(s) dans {folder}",
             files.len()
         ))
+    }
+
+    fn encrypt_in_place(&self, file: &Path, config: &EncryptConfig) -> Result<()> {
+        let output = encrypted_path(file);
+        encrypt(file, &output, config, None)?;
+        if self.options.shred_after {
+            self.verify(file, &output, config)?;
+            secure_delete(file)?;
+        }
+        Ok(())
     }
 
     /// Refuse de supprimer un keyfile avec l'original.
@@ -149,6 +201,7 @@ impl Job {
         let config = DecryptConfig {
             password: Zeroizing::new(self.password.as_bytes().to_vec()),
             keyfiles: self.options.keyfiles.clone(),
+            cancel: self.cancel.clone(),
             ..Default::default()
         };
         decrypt(path, output, &config, Some(pb))?;
@@ -168,8 +221,9 @@ impl Job {
         }
 
         pb.set_length(files.len().max(1) as u64);
-        for file in &files {
-            self.decrypt_one(file, &decrypted_path(file), &ProgressBar::hidden())?;
+        for (done, file) in files.iter().enumerate() {
+            self.decrypt_one(file, &decrypted_path(file), &ProgressBar::hidden())
+                .map_err(|e| self.stopped(e, done, files.len()))?;
             pb.inc(1);
         }
         let folder = name(&self.path);
@@ -188,12 +242,42 @@ impl Job {
         }
         let files = list_files(&self.path)?;
         pb.set_length(files.len().max(1) as u64);
+        let mut errors = Vec::new();
+        let mut processed = 0;
+        // Un fichier bloqué n'empêche pas de supprimer les autres.
         for file in &files {
-            secure_delete(file)?;
+            // Jamais au milieu d'un fichier : il serait déjà détruit en partie.
+            if self.cancel.is_requested() {
+                break;
+            }
+            if let Err(e) = secure_delete(file) {
+                errors.push(format!("{} : {e:#}", file.display()));
+            }
+            processed += 1;
             pb.inc(1);
         }
+        let left = files.len() - processed;
+        if left > 0 && processed == 0 {
+            return Err(Cancelled.into());
+        }
+        if left > 0 || !errors.is_empty() {
+            let failed = errors.len();
+            let mut text = format!("{} fichier(s) supprimé(s)", processed - failed);
+            if left > 0 {
+                text = format!("Annulé : {text}, {left} gardé(s)");
+            }
+            if failed > 0 {
+                errors.truncate(SHOWN_ERRORS);
+                text = format!(
+                    "{text}, {failed} en échec. Par exemple :\n{}",
+                    errors.join("\n")
+                );
+            }
+            return Err(Leftover(text).into());
+        }
+        remove_empty_tree(&self.path)?;
         Ok(format!(
-            "{} fichier(s) supprimé(s) définitivement dans {name}",
+            "Supprimé définitivement : {name}, avec {} fichier(s)",
             files.len()
         ))
     }

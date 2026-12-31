@@ -45,8 +45,8 @@ Windows). Pour le compiler et l'ouvrir directement : `cargo run --release`.
 
 ## Utilisation
 
-1. Choisissez un fichier ou un dossier, avec les boutons ou en le glissant dans la
-   fenêtre. Un fichier déjà chiffré est reconnu automatiquement.
+1. Choisissez un ou plusieurs fichiers ou dossiers, avec les boutons ou en les
+   glissant dans la fenêtre. Les fichiers déjà chiffrés sont reconnus.
 2. Saisissez le mot de passe. cryptfile peut en proposer un.
 3. Vérifiez le nom du résultat, affiché au-dessus du bouton, puis cliquez.
 
@@ -56,6 +56,10 @@ Windows). Pour le compiler et l'ouvrir directement : `cargo run --release`.
 | Chiffrer le dossier `photos` | `photos.crypt`, un seul fichier |
 | Déchiffrer `rapport.pdf.crypt` | `rapport.pdf` |
 | Déchiffrer un dossier | Chaque fichier `.crypt` du dossier, sur place |
+| Choisir plusieurs éléments | Un résultat pour chacun, avec le même mot de passe |
+
+Si un élément échoue, les autres sont quand même traités. cryptfile indique lequel et
+le garde dans la liste, pour réessayer.
 
 > ⚠️ **Mot de passe ou fichier-clé perdu = données perdues.** Il n'existe aucun
 > moyen de récupération.
@@ -64,9 +68,17 @@ Windows). Pour le compiler et l'ouvrir directement : `cargo run --release`.
 > `rapport (1).pdf`. Si vous traitez un dossier fichier par fichier, cryptfile
 > s'arrête avant de commencer.
 
+**Annuler** arrête l'opération en cours. Le résultat incomplet est effacé et les
+originaux sont gardés, mais les fichiers déjà traités le restent. Un fichier dont la
+suppression a commencé est supprimé jusqu'au bout.
+
 **Supprimer** écrase chaque fichier une fois avec des données aléatoires, le
-renomme, puis le supprime. Pour un dossier, les sous-dossiers vides restent. C'est
-irréversible, et peu efficace sur SSD : voir les [limites connues](#limites-connues).
+renomme, puis le supprime, même s'il est en lecture seule. Pour un dossier, les
+sous-dossiers et le dossier lui-même disparaissent aussi. Un fichier bloqué n'arrête
+pas les autres.
+
+C'est irréversible, et peu efficace sur SSD : voir les
+[limites connues](#limites-connues).
 
 ## Options
 
@@ -82,7 +94,7 @@ Au chiffrement, elles sont dans **Options avancées**. Aucune n'est nécessaire.
 | Rendre méconnaissable | Déni plausible : semblable à des octets aléatoires |
 | Fichier-clé | Fichier exigé en plus du mot de passe |
 
-**Supprimer l'original** n'agit qu'après avoir vérifié que le fichier chiffré le
+**Supprimer les originaux** n'agit qu'après avoir vérifié que le fichier chiffré le
 restitue. Toute suppression demande une confirmation et ne remplace pas une
 sauvegarde.
 

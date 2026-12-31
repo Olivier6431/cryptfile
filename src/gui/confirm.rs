@@ -4,6 +4,9 @@ use eframe::egui;
 
 use crate::app::{Action, App};
 
+/// Nombre d'éléments nommés dans la fenêtre.
+const SHOWN: usize = 5;
+
 impl App {
     /// Lance l'opération, ou demande d'abord confirmation si elle supprime.
     pub(super) fn request_launch(&mut self) {
@@ -18,32 +21,13 @@ impl App {
         if !self.confirming {
             return;
         }
-        let Some(path) = &self.file else {
+        if self.selection.is_empty() {
             self.confirming = false;
             return;
-        };
-
-        let is_dir = path.is_dir();
-        let consequence = match (self.action, is_dir) {
-            (Action::Encrypt, false) => {
-                "L'original sera supprimé une fois le fichier chiffré vérifié."
-            }
-            (Action::Encrypt, true) if !self.options.per_file => {
-                "Le dossier et tout son contenu seront supprimés une fois le fichier \
-                 chiffré vérifié."
-            }
-            (Action::Encrypt, true) => {
-                "Chaque original sera supprimé une fois son fichier chiffré vérifié."
-            }
-            (Action::Decrypt, false) => "Le fichier chiffré sera supprimé après déchiffrement.",
-            (Action::Decrypt, true) => {
-                "Les fichiers .crypt de ce dossier seront supprimés après déchiffrement."
-            }
-            (Action::Shred, false) => "Ce fichier sera supprimé définitivement.",
-            (Action::Shred, true) => {
-                "TOUS les fichiers de ce dossier et de ses sous-dossiers seront \
-                 supprimés définitivement."
-            }
+        }
+        let consequence = match self.selection.single() {
+            Some(source) => self.single_consequence(source.is_dir),
+            None => self.several_consequence(),
         };
 
         let mut accepted = false;
@@ -51,7 +35,12 @@ impl App {
             ui.set_max_width(360.0);
             ui.heading("⚠  Confirmer la suppression");
             ui.add_space(8.0);
-            ui.label(egui::RichText::new(path.display().to_string()).strong());
+            for path in self.selection.paths().take(SHOWN) {
+                ui.label(egui::RichText::new(path.display().to_string()).strong());
+            }
+            if self.selection.len() > SHOWN {
+                ui.strong(format!("et {} autres", self.selection.len() - SHOWN));
+            }
             ui.add_space(6.0);
             ui.label(consequence);
             ui.label("Cette suppression est irréversible.");
@@ -78,6 +67,54 @@ impl App {
             self.confirming = false;
         }
     }
+
+    fn single_consequence(&self, is_dir: bool) -> &'static str {
+        match (self.action, is_dir) {
+            (Action::Encrypt, false) => {
+                "L'original sera supprimé une fois le fichier chiffré vérifié."
+            }
+            (Action::Encrypt, true) if !self.options.per_file => {
+                "Le dossier et tout son contenu seront supprimés une fois le fichier \
+                 chiffré vérifié."
+            }
+            (Action::Encrypt, true) => {
+                "Chaque original sera supprimé une fois son fichier chiffré vérifié."
+            }
+            (Action::Decrypt, false) => "Le fichier chiffré sera supprimé après déchiffrement.",
+            (Action::Decrypt, true) => {
+                "Les fichiers .crypt de ce dossier seront supprimés après déchiffrement."
+            }
+            (Action::Shred, false) => "Ce fichier sera supprimé définitivement.",
+            (Action::Shred, true) => {
+                "Ce dossier et TOUT son contenu, sous-dossiers compris, seront \
+                 supprimés définitivement."
+            }
+        }
+    }
+
+    fn several_consequence(&self) -> &'static str {
+        match (self.action, self.selection.has_dir()) {
+            (Action::Encrypt, false) => {
+                "Chaque original sera supprimé une fois son fichier chiffré vérifié."
+            }
+            (Action::Encrypt, true) => {
+                "Chaque original, dossiers et contenu compris, sera supprimé une fois \
+                 son fichier chiffré vérifié."
+            }
+            (Action::Decrypt, false) => {
+                "Chaque fichier chiffré sera supprimé après son déchiffrement."
+            }
+            (Action::Decrypt, true) => {
+                "Chaque fichier chiffré, y compris dans les dossiers, sera supprimé \
+                 après son déchiffrement."
+            }
+            (Action::Shred, false) => "TOUS ces fichiers seront supprimés définitivement.",
+            (Action::Shred, true) => {
+                "TOUS ces éléments, dossiers et contenu compris, seront supprimés \
+                 définitivement."
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -97,7 +134,6 @@ mod tests {
             (Action::Decrypt, true),
         ] {
             let mut app = App {
-                file: Some(file.clone()),
                 action,
                 options: Options {
                     shred_after,
@@ -105,6 +141,7 @@ mod tests {
                 },
                 ..Default::default()
             };
+            app.selection.add(vec![file.clone()]);
             app.request_launch();
             assert!(app.confirming && app.worker.is_none());
 
@@ -149,10 +186,10 @@ mod tests {
     fn click(file: &std::path::Path, label: &str) -> App {
         let ctx = egui::Context::default();
         let mut app = App {
-            file: Some(file.to_path_buf()),
             action: Action::Shred,
             ..Default::default()
         };
+        app.selection.add(vec![file.to_path_buf()]);
         app.request_launch();
         // Les premières images servent à egui pour placer la fenêtre.
         for _ in 0..3 {
@@ -185,7 +222,7 @@ mod tests {
         let app = click(&file, "Supprimer");
         assert!(!app.confirming);
         let worker = app.worker.as_ref().expect("opération non lancée");
-        worker.rx.recv().unwrap().unwrap();
+        assert!(worker.rx.recv().unwrap()[0].is_ok());
         assert!(!file.exists());
     }
 }

@@ -1,17 +1,18 @@
 //! État de l'application et boucle d'affichage.
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, mpsc};
 
 use eframe::egui;
 use indicatif::ProgressBar;
 use zeroize::{Zeroize, Zeroizing};
 
-use cryptfile::format::header::Flags;
-use cryptfile::pipeline::decrypt::read_flags;
-use cryptfile::pipeline::output::is_encrypted;
+use cryptfile::util::Cancel;
 
 use crate::options::Options;
+use crate::selection::Selection;
+use crate::widgets::name;
 
 #[derive(Default, PartialEq, Clone, Copy)]
 pub(super) enum Action {
@@ -23,14 +24,32 @@ pub(super) enum Action {
 
 pub(super) struct Worker {
     pub(super) pb: Arc<ProgressBar>,
-    pub(super) rx: mpsc::Receiver<Result<String, String>>,
+    /// Rang de l'élément en cours, à partir de 0.
+    pub(super) current: Arc<AtomicUsize>,
+    pub(super) cancel: Cancel,
+    /// Un résultat par élément traité, dans l'ordre du choix. Il en manque si
+    /// l'utilisateur a annulé.
+    pub(super) rx: mpsc::Receiver<Vec<Result<String, String>>>,
+}
+
+/// Messages à afficher après une opération.
+#[derive(Default, Clone)]
+pub(super) struct Report {
+    pub(super) done: Vec<String>,
+    pub(super) failed: Vec<String>,
+    /// Éléments non traités, après une annulation.
+    pub(super) skipped: usize,
+}
+
+impl Report {
+    pub(super) fn is_success(&self) -> bool {
+        self.failed.is_empty() && self.skipped == 0
+    }
 }
 
 pub(super) struct App {
-    /// Fichier ou dossier à traiter.
-    pub(super) file: Option<PathBuf>,
-    /// Options lues dans son en-tête, s'il est chiffré et reconnaissable.
-    pub(super) source_flags: Option<Flags>,
+    /// Fichiers et dossiers à traiter.
+    pub(super) selection: Selection,
     pub(super) action: Action,
 
     // Authentification
@@ -53,14 +72,13 @@ pub(super) struct App {
 
     // Worker en cours + dernier résultat
     pub(super) worker: Option<Worker>,
-    pub(super) status: Option<Result<String, String>>,
+    pub(super) report: Option<Report>,
 }
 
 impl Default for App {
     fn default() -> Self {
         Self {
-            file: None,
-            source_flags: None,
+            selection: Selection::default(),
             action: Action::default(),
             password: Zeroizing::default(),
             password_confirm: Zeroizing::default(),
@@ -72,7 +90,7 @@ impl Default for App {
             generated_password: None,
             confirming: false,
             worker: None,
-            status: None,
+            report: None,
         }
     }
 }
@@ -81,9 +99,9 @@ impl eframe::App for App {
     /// Interroge le worker, même quand la fenêtre est cachée.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(w) = &self.worker {
-            if let Ok(result) = w.rx.try_recv() {
+            if let Ok(results) = w.rx.try_recv() {
                 self.worker = None;
-                self.finish(result);
+                self.finish(&results);
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(80));
             }
@@ -99,16 +117,14 @@ impl App {
     fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = &ui.ctx().clone();
 
-        // Fichier ou dossier glissé-déposé. À ne pas déplacer dans `logic` :
+        // Fichiers et dossiers glissés-déposés. À ne pas déplacer dans `logic` :
         // fenêtre cachée, les anciens événements y seraient relus en boucle.
-        let dropped = ctx.input(|i| {
-            let file = i.raw.dropped_files.first();
-            file.map(|f| f.path().to_path_buf())
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            let files = i.raw.dropped_files.iter();
+            files.map(|f| f.path().to_path_buf()).collect()
         });
-        if let Some(path) = dropped
-            && self.worker.is_none()
-        {
-            self.select(path);
+        if !dropped.is_empty() && self.worker.is_none() {
+            self.select(dropped);
         }
 
         egui::CentralPanel::default().show(ui, |ui| {
@@ -117,10 +133,10 @@ impl App {
                 ui.heading("🔐  cryptfile");
                 ui.separator();
                 ui.add_space(10.0);
-                match (self.file.clone(), self.status.clone()) {
-                    (None, _) => self.ui_start(ui),
-                    (_, Some(Ok(message))) => self.ui_done(ui, &message),
-                    (Some(path), _) => self.ui_form(ui, &path),
+                match self.report.clone() {
+                    Some(report) if report.is_success() => self.ui_done(ui, &report.done),
+                    _ if self.selection.is_empty() => self.ui_start(ui),
+                    report => self.ui_form(ui, &report.unwrap_or_default()),
                 }
             });
         });
@@ -128,25 +144,48 @@ impl App {
         self.ui_confirmation(ctx);
     }
 
-    /// Choisit le fichier ou le dossier à traiter.
-    pub(super) fn select(&mut self, path: PathBuf) {
-        self.reset();
-        self.source_flags = read_flags(&path);
-        if is_encrypted(&path) || self.source_flags.is_some() {
+    /// Ajoute des éléments à traiter.
+    ///
+    /// Après une opération entièrement réussie, commence une nouvelle liste.
+    pub(super) fn select(&mut self, paths: Vec<PathBuf>) {
+        if self.report.as_ref().is_some_and(Report::is_success) {
+            self.reset();
+        }
+        let is_new = self.selection.is_empty();
+        if is_new {
+            self.reset();
+        }
+        self.selection.add(paths);
+        if is_new && !self.selection.is_empty() && self.selection.all_encrypted() {
             self.action = Action::Decrypt;
         }
-        self.file = Some(path);
+        self.report = None;
+        // La confirmation affichée ne portait pas sur ces éléments.
+        self.confirming = false;
     }
 
-    /// Revient au premier écran. Aucun choix ne passe d'un fichier au suivant.
+    /// Revient au premier écran. Aucun choix ne passe d'une opération à la suivante.
     pub(super) fn reset(&mut self) {
         // Les mots de passe sont effacés à la libération des anciennes valeurs.
         *self = Self::default();
     }
 
-    /// Enregistre le résultat d'une opération.
-    fn finish(&mut self, result: Result<String, String>) {
-        if result.is_ok() {
+    /// Enregistre les résultats. Les éléments en échec ou non traités
+    /// restent choisis.
+    fn finish(&mut self, results: &[Result<String, String>]) {
+        let mut report = Report {
+            skipped: self.selection.len() - results.len(),
+            ..Default::default()
+        };
+        let alone = self.selection.len() == 1;
+        for (path, result) in self.selection.paths().zip(results) {
+            match result {
+                Ok(message) => report.done.push(message.clone()),
+                Err(message) if alone => report.failed.push(message.clone()),
+                Err(message) => report.failed.push(format!("{} : {message}", name(path))),
+            }
+        }
+        if report.is_success() {
             // Le mot de passe généré reste affiché s'il a servi : l'utilisateur
             // ne l'a peut-être pas encore noté.
             if self.generated_password.as_ref() != Some(&self.password) {
@@ -154,8 +193,10 @@ impl App {
             }
             self.password.zeroize();
             self.password_confirm.zeroize();
+        } else {
+            self.selection.keep_failed(results);
         }
-        self.status = Some(result);
+        self.report = Some(report);
     }
 }
 

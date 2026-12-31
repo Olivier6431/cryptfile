@@ -3,12 +3,14 @@
 mod job;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
 use indicatif::ProgressBar;
 
 use cryptfile::pipeline::output::{available_path, decrypted_path, encrypted_path, neutral_path};
+use cryptfile::util::Cancel;
 
 use crate::app::{Action, App, Worker};
 use crate::options::Options;
@@ -16,11 +18,14 @@ use job::Job;
 
 impl App {
     pub(super) fn launch_worker(&mut self) {
-        let Some(path) = self.file.clone() else {
+        let paths: Vec<PathBuf> = self.selection.paths().map(Path::to_path_buf).collect();
+        if paths.is_empty() {
             return;
-        };
-        let job = Job {
-            path,
+        }
+        let cancel = Cancel::default();
+        let mut job = Job {
+            path: PathBuf::new(),
+            cancel: cancel.clone(),
             action: self.action,
             password: self.password.clone(),
             options: self.options.clone(),
@@ -28,16 +33,32 @@ impl App {
 
         let pb = Arc::new(ProgressBar::hidden());
         pb.set_length(1);
-        let pb2 = Arc::clone(&pb);
+        let current = Arc::new(AtomicUsize::new(0));
+        let (pb2, current2) = (Arc::clone(&pb), Arc::clone(&current));
 
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
-            let result = job.run(&pb2);
-            let _ = tx.send(result.map_err(|e| format!("{e:#}")));
+            let mut results = Vec::with_capacity(paths.len());
+            // Un échec n'empêche pas de traiter les éléments suivants.
+            for (i, path) in paths.into_iter().enumerate() {
+                if job.cancel.is_requested() {
+                    break;
+                }
+                current2.store(i, Ordering::Relaxed);
+                pb2.set_position(0);
+                job.path = path;
+                results.push(job.run(&pb2).map_err(|e| job.message(&e)));
+            }
+            let _ = tx.send(results);
         });
 
-        self.worker = Some(Worker { pb, rx });
-        self.status = None;
+        self.worker = Some(Worker {
+            pb,
+            current,
+            cancel,
+            rx,
+        });
+        self.report = None;
     }
 }
 

@@ -6,19 +6,12 @@ use anyhow::{Context, Result};
 use eframe::egui;
 
 use cryptfile::crypto::keyfile::generate_keyfile;
-use cryptfile::format::header::Flags;
 
 use crate::app::{Action, App};
 use crate::options::{hint, warning};
 use crate::widgets::name;
 
 impl App {
-    /// Vrai si l'en-tête du fichier à déchiffrer exige un fichier-clé.
-    pub(super) fn needs_keyfile(&self) -> bool {
-        self.source_flags
-            .is_some_and(|flags| flags.contains(Flags::KEYFILE))
-    }
-
     pub(super) fn ui_keyfiles(&mut self, ui: &mut egui::Ui) {
         let encrypting = self.action == Action::Encrypt;
         if encrypting {
@@ -87,7 +80,7 @@ impl App {
     }
 
     fn create_keyfile(&mut self, dir: &Path) -> Result<()> {
-        if let Some(source) = &self.file {
+        for source in self.selection.paths() {
             ensure_outside(source, dir)?;
         }
         self.options.keyfiles.push(generate_keyfile(dir)?);
@@ -114,10 +107,9 @@ mod tests {
     use super::*;
 
     fn app(file: &Path) -> App {
-        App {
-            file: Some(file.to_path_buf()),
-            ..Default::default()
-        }
+        let mut app = App::default();
+        app.select(vec![file.to_path_buf()]);
+        app
     }
 
     #[test]
