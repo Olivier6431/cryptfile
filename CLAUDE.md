@@ -20,16 +20,24 @@ messages et documentation en français ; identifiants en anglais.
 À découper avant d'y ajouter du code (retire les fichiers devenus conformes) :
 `format/header.rs`, `util/secure_delete.rs`, `format/ecc.rs`.
 
-## Objectif : post-quantique (à faire)
+## Objectif : protéger ses propres fichiers
 
-Ajouter un chiffrement par clé publique, en gardant le mot de passe, qui résiste
-déjà aux attaques quantiques connues.
+La priorité est un chiffrement par mot de passe solide, pour les fichiers de
+l'utilisateur. Renforce l'existant avant d'ajouter des fonctions : vecteurs de
+test officiels, modèle de menace, cas d'erreur.
 
-- Hybride X25519 + ML-KEM-768 (X-Wing), jamais ML-KEM seul.
-- Compare les crates `age` et `x-wing`, puis fais valider le choix par
-  l'utilisateur avant de coder.
-- Clés privées chiffrées par mot de passe sur le disque.
-- Ne présente pas le projet comme post-quantique avant que ce soit testé.
+N'empile pas les technologies : une brique bien maîtrisée vaut mieux que
+plusieurs. Tout nouvel algorithme doit répondre à un besoin démontré.
+
+### Plus tard, peut-être : partage par clé publique
+
+Ne commence pas ce travail sans demande explicite de l'utilisateur. Il faut aussi
+qu'une bibliothèque Rust hybride (X25519 + ML-KEM-768) ait été auditée de façon
+indépendante et que son format soit stabilisé. Au 31 décembre 2026, `ml-kem` et
+`x-wing` ne sont pas audités, et `age` utilise `ml-kem`.
+
+- Hybride obligatoire, jamais ML-KEM seul (position de l'ANSSI et du BSI).
+- Ne présente pas le projet comme post-quantique.
 
 ## Règles de sécurité
 

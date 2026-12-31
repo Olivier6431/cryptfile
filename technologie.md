@@ -160,10 +160,14 @@ vérifier qu'ils restent lisibles. Il ne faut pas les régénérer.
 | `cargo audit` | Failles connues dans les dépendances |
 | `cargo deny` | Failles, sources et licences des dépendances |
 
-## Prévu : post-quantique
+## Et le post-quantique ?
 
-Pas encore implémenté. Le chiffrement par mot de passe utilise des clés
-symétriques de 256 bits et résiste déjà aux attaques quantiques connues.
+Le chiffrement par mot de passe utilise des clés symétriques de 256 bits. Ce
+niveau est jugé sûr face aux attaques quantiques connues par le
+[NIST](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs) et conseillé
+par l'[ANSSI](https://messervices.cyber.gouv.fr/documents-guides/follow_up_position_paper_on_post_quantum_cryptography.pdf).
+Un mot de passe faible reste faible dans tous les cas.
 
-L'objectif est d'ajouter un chiffrement par clé publique hybride, X25519 +
-ML-KEM-768, pour envoyer un fichier sans partager de mot de passe.
+Les algorithmes post-quantiques comme ML-KEM servent aux clés publiques, donc au
+partage de fichiers, que cryptfile ne propose pas. Le sujet sera réétudié si le
+partage est ajouté un jour.
