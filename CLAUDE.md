@@ -20,7 +20,7 @@
 
 - Commentaires, messages et documentation en français ; identifiants en anglais.
 - 300 lignes maximum par fichier, documentation et tests compris. Exclus :
-  `Cargo.lock` et les fichiers générés.
+  `Cargo.lock`, `LICENSE` (texte officiel) et les fichiers générés.
   - Découpe par responsabilité, jamais en morceaux arbitraires (`part1.rs`).
   - Ne compacte pas le code et ne supprime pas de tests pour tenir la limite.
   - Fais le découpage à part, sans changer le comportement.

@@ -16,6 +16,7 @@ Logiciel graphique de chiffrement de fichiers et de dossiers par mot de passe,
 - [Sécurité](#sécurité)
 - [Limites connues](#limites-connues)
 - [Développement](#développement)
+- [Licence](#licence)
 
 ## Fonctionnalités
 
@@ -188,3 +189,10 @@ cargo audit                  # failles connues dans les dépendances
 
 GitHub lance ces contrôles à chaque envoi, sous Windows et Linux, et vérifie les
 dépendances chaque lundi (`.github/workflows/`). macOS n'est pas testé.
+
+## Licence
+
+cryptfile est un logiciel libre, distribué sous licence
+[GPL-3.0](LICENSE) (`GPL-3.0-only`), sans aucune garantie. Vous pouvez l'utiliser,
+l'étudier, le modifier et le partager. Si vous distribuez une version modifiée, son
+code doit être fourni sous la même licence.
