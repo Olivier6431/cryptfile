@@ -71,9 +71,10 @@ fn cancelling_a_folder_leaves_nothing_behind() {
     };
 
     // Le flux du dossier donne beaucoup de contrôles : on n'en essaie que
-    // quelques-uns pour le chiffrement.
+    // quelques-uns pour le chiffrement. Sous Linux, un pipe livre jusqu'à 64 Kio
+    // par lecture, soit au moins 32 contrôles pour 2 Mio.
     let before = names(tmp.path());
-    for checks in [0, 1, 10, 50] {
+    for checks in [0, 1, 10, 30] {
         let config = encryption(Cancel::after(checks));
         let result = encrypt_dir(&dir, &enc, &config, None);
         assert!(is_cancelled(&result.unwrap_err()));
