@@ -79,6 +79,11 @@ const AUTH_TAG_SIZE: u64 = 32;
 /// Échoue si le mot de passe ou un keyfile est faux, si `input` est altéré, illisible
 /// ou trop coûteux à ouvrir, si `output` existe déjà ou ne peut pas être écrit, si
 /// l'espace disque manque ou si l'opération est annulée.
+///
+/// Avec [`PublicationError`], `output` existe, ou existe peut-être : ne supprimez pas
+/// `input`. Après une autre erreur, un nouvel `output` n'est pas publié.
+///
+/// [`PublicationError`]: output::PublicationError
 pub fn decrypt(
     input: &Path,
     output: &Path,
@@ -124,12 +129,19 @@ pub fn decrypt(
         cancel: Some(&config.cancel),
     };
     let plain = PlainReader::new(&mut input, chunks_len, &header, &subkeys, second)?;
-    if is_archive {
-        restore::restore_dir(plain, compressed, output, config.overwrite, budget)?;
+    let restored = if is_archive {
+        restore::restore_dir(plain, compressed, output, config.overwrite, budget)
     } else {
-        restore::restore_file(plain, compressed, output, config.overwrite, budget)?;
+        restore::restore_file(plain, compressed, output, config.overwrite, budget)
+    };
+    let repaired = repaired.saturating_add(repaired_chunks);
+    match restored {
+        // Sinon, cet avertissement serait perdu avec le résultat.
+        Err(e) if repaired > 0 => Err(e.context(format!(
+            "Le fichier chiffré est abîmé, mais {repaired} bloc(s) ont pu être réparés"
+        ))),
+        result => result.map(|()| repaired),
     }
-    Ok(repaired.saturating_add(repaired_chunks))
 }
 
 /// Taille minimale de la sortie, ou 0 si elle ne peut pas être prévue.

@@ -72,6 +72,9 @@ impl App {
                 }
             } else if self.action == Action::Shred {
                 ui.label("Annulation… Le fichier commencé sera quand même supprimé.");
+            } else if self.action == Action::Decrypt {
+                // Écraser prend à peu près autant de temps que ce qui a été écrit.
+                ui.label("Annulation… Les données déjà déchiffrées sont effacées.");
             } else {
                 ui.label("Annulation…");
             }

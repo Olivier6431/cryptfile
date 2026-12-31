@@ -27,7 +27,7 @@ fn padme(l: u64) -> Option<u64> {
 /// suivi d'un trailer de 8 octets (u64 LE) indiquant la taille totale de la
 /// zone de padding (padding aléatoire + trailer). Le trailer permet au
 /// déchiffrement de retrouver la fin de la section authentifiée.
-pub(super) fn append_padding(file: &mut File) -> Result<()> {
+pub(super) fn append_padding(mut file: &File) -> Result<()> {
     use std::io::{Seek, SeekFrom};
 
     let current = file.seek(SeekFrom::End(0))?;
@@ -40,7 +40,7 @@ pub(super) fn append_padding(file: &mut File) -> Result<()> {
         .and_then(|pad| Some((pad.checked_sub(8)?, pad)))
         .context("Fichier trop grand")?;
 
-    write_random(file, rand_len, |_| ())?;
+    write_random(&mut file, rand_len, |_| ())?;
     file.write_all(&total_pad.to_le_bytes())?;
     Ok(())
 }

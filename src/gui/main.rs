@@ -17,7 +17,15 @@ mod selection;
 mod widgets;
 mod worker;
 
+use std::alloc::System;
+
 use eframe::egui;
+use zeroizing_alloc::ZeroAlloc;
+
+/// Efface toute mémoire rendue. gzip, tar et l'interface manipulent du contenu en clair
+/// ou le mot de passe dans leurs propres tampons, hors de portée de `Zeroizing`.
+#[global_allocator]
+static ALLOCATOR: ZeroAlloc<System> = ZeroAlloc(System);
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {

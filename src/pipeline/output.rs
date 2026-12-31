@@ -1,21 +1,25 @@
 //! Création sûre des fichiers de sortie.
 //!
 //! Une sortie est toujours écrite dans un fichier temporaire voisin, puis
-//! renommée une fois complète. Un échec ne laisse donc ni fichier partiel, ni
+//! publiée sous son nom une fois complète et synchronisée. Un échec ne laisse donc ni fichier partiel, ni
 //! ancien fichier détruit.
 
+mod durable;
 mod interrupted;
 mod pending;
+mod publication;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+pub(super) use durable::sync_existing;
 pub use interrupted::interrupted_outputs;
 #[cfg(test)]
-pub(super) use pending::CREATED;
-pub(super) use pending::{PendingDir, PendingOutput};
+pub(super) use pending::{CREATED, OVERWRITTEN};
+pub(super) use pending::{Contents, PendingDir, PendingOutput};
+pub use publication::PublicationError;
 
 /// Vrai si `path` porte l'extension `.crypt`.
 #[must_use]

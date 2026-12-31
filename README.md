@@ -69,10 +69,11 @@ le garde dans la liste, pour réessayer.
 > `rapport (1).pdf`. Si vous traitez un dossier fichier par fichier, cryptfile
 > s'arrête avant de commencer.
 
-**Annuler** arrête l'opération en cours. Le résultat incomplet est effacé et les
-originaux sont gardés, mais les fichiers déjà traités le restent. Un fichier dont la
-suppression a commencé est supprimé jusqu'au bout. **Fermer la fenêtre** fait de même :
-elle se ferme une fois l'opération arrêtée, ou reste ouverte s'il y a un problème à lire.
+**Annuler** arrête l'opération en cours. Le résultat incomplet est effacé, ce qui peut
+prendre un moment s'il est gros. Les originaux sont gardés, et les fichiers déjà traités
+le restent. Un fichier dont la suppression a commencé est supprimé jusqu'au bout.
+**Fermer la fenêtre** fait de même : elle se ferme une fois l'opération arrêtée, ou reste
+ouverte s'il y a un problème à lire.
 
 **Supprimer** écrase chaque fichier une fois avec des données aléatoires, le
 renomme, puis le supprime, même s'il est en lecture seule. Pour un dossier, les
@@ -131,6 +132,13 @@ Si un fichier chiffré était abîmé mais réparable, cryptfile vous prévient 
 déchiffrement : son contenu est intact, mais le support s'use peut-être. Copiez vos
 fichiers ailleurs et chiffrez-les à nouveau. Sans l'option « Résister aux petits
 dégâts », seul l'en-tête est réparable.
+
+### Résultat complet, mais enregistrement non confirmé
+
+Le résultat est là, mais le système n'a pas confirmé qu'il est bien écrit sur le disque.
+Une coupure de courant pourrait encore l'abîmer. cryptfile garde le fichier de départ,
+même si vous aviez demandé sa suppression. Vérifiez le résultat avant de le supprimer.
+Cela peut arriver sur une clé USB ou un disque réseau.
 
 ### Fichier trop coûteux à ouvrir
 
@@ -206,8 +214,12 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
   ouvert, peut échapper au verrou.
 - **Arrêt brutal pendant une suppression** : le fichier en cours peut être détruit en
   partie. Avec la suppression automatique, l'autre version est déjà vérifiée.
-- **Arrêt brutal ou coupure de courant** : un déchiffrement peut laisser en clair un
-  élément `.cryptfile-….tmp`, que cryptfile signale ensuite sans l'effacer.
+- **Arrêt brutal** : si cryptfile est arrêté de force pendant le déchiffrement d'un
+  dossier, un élément `.cryptfile-….tmp` en clair peut rester. cryptfile le signale
+  ensuite, sans l'effacer. Un simple fichier disparaît avec le programme, sauf sous macOS,
+  sur une clé USB en FAT ou exFAT, ou après une coupure de courant.
+- **Coupure de courant** : un résultat annoncé comme réussi a été enregistré selon ce que
+  le système permet. Aucun programme ne peut garantir le comportement du disque.
 - **Déchiffrement en deux lectures** : le fichier est entièrement vérifié, puis
   déchiffré. C'est plus sûr, mais plus long sur les gros fichiers.
 - **Veille prolongée** : elle copie la mémoire sur le disque, clés comprises.

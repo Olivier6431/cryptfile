@@ -26,7 +26,7 @@ supposés connus de l'attaquant (principe de Kerckhoffs).
 | Fait ouvrir un fichier piégé | Tailles bornées, Argon2id limité sans accord explicite à 1 Gio, et à 8 Gio en mémoire × passes, même dans une enveloppe de déni plausible, erreurs sans plantage |
 | Fait ouvrir un fichier qui remplirait le disque | Espace libre contrôlé pendant l'écriture, sortie incomplète effacée |
 | Remplace un fichier après l'accord donné pour son coût | L'accord porte sur le sel et les réglages affichés, pour un seul lancement |
-| Lit l'espace libre du disque ou le fichier d'échange | Clés effacées et verrouillées en mémoire, au mieux |
+| Lit l'espace libre du disque ou le fichier d'échange | Clés effacées et verrouillées en mémoire, contenu effacé de la mémoire rendue, sorties abandonnées écrasées, au mieux |
 
 Un attaquant qui possède le fichier peut tester des mots de passe sans limite de
 nombre. **La résistance réelle dépend donc surtout du mot de passe.**
@@ -60,9 +60,12 @@ quel point le contenu se compresse.
 - Une suppression automatique ne touche que des fichiers entièrement comparés et
   toujours verrouillés. Sinon, tout est gardé (voir ci-dessous).
 - Une annulation suit le même chemin qu'une erreur : la sortie incomplète est
-  supprimée et l'original gardé. Une suppression commencée va jusqu'au bout.
+  écrasée si elle est en clair, puis supprimée, et l'original gardé. Une suppression
+  commencée va jusqu'au bout.
 - Fermer la fenêtre pendant une opération revient à l'annuler, puis à attendre sa fin.
 - Un arrêt inattendu ou une suppression partielle n'est jamais annoncé comme un succès.
+- Un résultat n'est annoncé comme réussi que si le système confirme son enregistrement.
+  Sinon, il est gardé avec le fichier de départ, et l'utilisateur est prévenu.
 - Un élément illisible dans un dossier provoque une erreur : il n'est pas ignoré.
 
 ## Perte de données pendant une suppression automatique
@@ -97,7 +100,9 @@ instant : sous Linux, une modification simultanée est perdue avec elle.
 | Risque | Raison ou suite prévue |
 |---|---|
 | Aucun audit indépendant | Nécessaire avant de protéger des données sensibles |
-| Sortie en clair incomplète après un arrêt brutal ou une coupure de courant | Le programme ne peut plus la supprimer. Il la signale plus tard, sans y toucher |
+| Restes en clair après un arrêt brutal | Un fichier est effacé par le système, sauf sous macOS et sur FAT ou exFAT. Un dossier en cours d'extraction reste : cryptfile le signale plus tard, sans y toucher. Sous Windows, une coupure de courant peut aussi laisser un fichier |
+| Résultat perdu après une coupure de courant, malgré la synchronisation | Le disque peut mentir sur son cache, et Windows ne documente pas de garantie sur les noms des fichiers. Voir [protection-des-fichiers.md](protection-des-fichiers.md#durabilité-dune-sortie) |
+| Contenu en clair dans le fichier d'échange, la veille prolongée ou un rapport de plantage | Seules les clés sont verrouillées en mémoire. Le chiffrement du disque y répond |
 | Un programme du même utilisateur peut lire un dossier en cours d'extraction | Il peut déjà lire le résultat final |
 | Fermeture de session ou arrêt de Windows pendant une opération | Traités comme un arrêt brutal : la fenêtre n'a pas toujours le temps d'attendre |
 | Autre programme qui remplit le disque entre deux contrôles | L'écriture échoue et la sortie est effacée, mais le disque peut être plein un instant |

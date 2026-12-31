@@ -46,7 +46,7 @@ use crate::crypto::{envelope, kdf, keyfile};
 use crate::format::ecc;
 use crate::format::header::{Flags, Header};
 use crate::pipeline::archive;
-use crate::pipeline::output::{self, PendingOutput};
+use crate::pipeline::output::{self, Contents, PendingOutput};
 
 use chunks::encrypt_source;
 use padding::append_padding;
@@ -243,9 +243,17 @@ fn encrypt_to_temp<R: Read>(
 
     // ── 7. Écriture (compression streamée) ───────────────────────────────────
     // `pending` supprime le fichier temporaire si une erreur survient.
-    let (pending, file) = PendingOutput::create(output)?;
-    write_output(reader, file, envelope, config, &header, &subkeys, progress)?;
-    crate::util::fsync_path(pending.path()).context("fsync du fichier de sortie")?;
+    let pending = PendingOutput::create(output, Contents::Encrypted)?;
+    write_output(
+        reader,
+        pending.file()?,
+        envelope,
+        config,
+        &header,
+        &subkeys,
+        progress,
+    )?;
+    pending.sync()?;
     // flate2 ignore l'erreur d'une lecture faite après la fin du flux.
     config.cancel.check()?;
     Ok(pending)
@@ -254,7 +262,7 @@ fn encrypt_to_temp<R: Read>(
 /// Écrit le flux chiffré dans `file`, à travers l'enveloppe déniable si demandée.
 fn write_output<R: Read>(
     reader: &mut R,
-    mut file: File,
+    mut file: &File,
     envelope: Option<envelope::Sealed>,
     config: &EncryptConfig,
     header: &Header,
@@ -278,7 +286,7 @@ fn write_output<R: Read>(
     // Padding de taille (Padmé) : octets aléatoires après le tag, suivis
     // d'un trailer de 8 octets donnant la taille de la zone de padding.
     if config.flags.contains(Flags::PADDED) {
-        append_padding(&mut file).context("Écriture du padding de taille")?;
+        append_padding(file).context("Écriture du padding de taille")?;
     }
     Ok(())
 }

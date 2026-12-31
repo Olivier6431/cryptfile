@@ -1,5 +1,6 @@
 mod cancel;
 mod corruption;
+mod durability;
 mod heavy;
 mod limits;
 mod paths;

@@ -22,6 +22,10 @@ sha3   = { version = "0.12", features = ["zeroize"] }
 # MAC rapide (remplace BLAKE2b)
 blake3 = { version = "1", features = ["zeroize"] }
 
+# Efface chaque bloc de mémoire rendu, y compris par les autres bibliothèques.
+# Utilisé seulement par le programme (src/gui/main.rs).
+zeroizing-alloc = "0.1.1"
+
 # Zéroïsation mémoire des données sensibles
 zeroize = { version = "1", features = ["derive"] }
 
@@ -67,6 +71,10 @@ fs4 = "1.1"
 # Déjà utilisé par walkdir.
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1.11"
+
+# Fichier temporaire sans nom (`O_TMPFILE`), sans `unsafe` ici. Déjà utilisé par fs4.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
 
 [[bin]]
 name = "cryptfile"

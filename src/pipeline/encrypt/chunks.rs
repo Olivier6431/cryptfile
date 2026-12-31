@@ -59,7 +59,8 @@ fn encrypt_inner(
     let mut mac_hasher = Zeroizing::new(blake3::Hasher::new_keyed(&subkeys.mac_key));
     mac_hasher.update(&header_bytes);
 
-    let mut buf = vec![0u8; CHUNK_SIZE];
+    // Zeroizing : contenu en clair.
+    let mut buf = Zeroizing::new(vec![0u8; CHUNK_SIZE]);
     let mut chunk_index = 0u64;
 
     loop {

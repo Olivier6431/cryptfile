@@ -1,4 +1,6 @@
 mod cancel;
+#[cfg(test)]
+pub(crate) mod faults;
 pub(crate) mod identity;
 pub(crate) mod locked_file;
 pub mod secure_delete;
@@ -43,22 +45,6 @@ pub(crate) fn write_random(
     Ok(())
 }
 
-/// Force l'écriture des données d'un fichier sur le support physique (`fsync`).
-///
-/// Rouvre le chemin **en écriture** et appelle `sync_all` : garantit qu'après
-/// un retour réussi, le contenu survivra à une coupure de courant. Le handle
-/// doit être ouvert en écriture car sous Windows `FlushFileBuffers` refuse un
-/// handle en lecture seule (`ERROR_ACCESS_DENIED`).
-///
-/// # Errors
-///
-/// Échoue si le fichier est absent, ou ne peut pas être ouvert en écriture ou
-/// synchronisé.
-pub fn fsync_path(path: &Path) -> std::io::Result<()> {
-    let file = std::fs::OpenOptions::new().write(true).open(path)?;
-    file.sync_all()
-}
-
 /// Liste les fichiers de `dir` et de ses sous-dossiers.
 ///
 /// # Errors
@@ -95,15 +81,6 @@ mod tests {
                 assert!(!rest.starts_with(&first[..32]) || rest.is_empty());
             }
         }
-    }
-
-    #[test]
-    fn missing_file_is_not_reported_as_synchronised() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let path = tmp.path().join("a");
-        assert!(fsync_path(&path).is_err());
-        std::fs::write(&path, b"a").unwrap();
-        fsync_path(&path).unwrap();
     }
 
     #[test]

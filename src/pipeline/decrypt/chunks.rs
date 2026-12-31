@@ -228,7 +228,8 @@ pub(super) struct PlainReader<'a, R> {
     subkeys: &'a kdf::SubKeys,
     xchacha_nonce: [u8; 24],
     aes_nonce: [u8; 12],
-    current: Cursor<Vec<u8>>,
+    /// Bloc en clair, effacé dès qu'il est lu.
+    current: Cursor<Zeroizing<Vec<u8>>>,
     progress: Progress<'a>,
 }
 
@@ -250,7 +251,7 @@ impl<'a, R: Read> PlainReader<'a, R> {
         })
     }
 
-    fn next_plaintext(&mut self) -> Result<Option<Vec<u8>>> {
+    fn next_plaintext(&mut self) -> Result<Option<Zeroizing<Vec<u8>>>> {
         let index = self.chunks.index;
         let Some(ciphertext) = self.chunks.next_chunk()? else {
             return Ok(None);
@@ -270,6 +271,7 @@ impl<'a, R: Read> PlainReader<'a, R> {
             cipher::xchacha_decrypt(&keys.chacha_key, &self.xchacha_nonce, index, &ciphertext)
                 .with_context(|| format!("Déchiffrement XChaCha20 échoué (chunk {index})"))?
         };
+        let plaintext = Zeroizing::new(plaintext);
         // Nonces en lockstep avec le chiffrement.
         cipher::increment_nonce(&mut self.xchacha_nonce);
         cipher::increment_nonce(&mut self.aes_nonce);

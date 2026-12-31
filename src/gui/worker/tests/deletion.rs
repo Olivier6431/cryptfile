@@ -136,4 +136,58 @@ mod windows {
         Job::delete_source(&file, &output, &other).unwrap();
         assert!(!file.exists());
     }
+
+    /// Un autre programme bloque vraiment le dossier parent : Windows refuse alors aussi
+    /// d'y renommer un élément.
+    #[test]
+    fn locked_parent_prevents_publication_and_keeps_the_encrypted_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const GENERIC_READ: u32 = 0x8000_0000;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        let tmp = TempDir::new().unwrap();
+        let dir = sample(&tmp);
+        run(&dir, Action::Encrypt, &Options::default()).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let encrypted = encrypted_path(&dir);
+
+        let lock = fs::OpenOptions::new()
+            .access_mode(GENERIC_READ)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(tmp.path())
+            .unwrap();
+        run(&encrypted, Action::Decrypt, &shredding()).unwrap_err();
+        drop(lock);
+        assert!(encrypted.exists() && !dir.exists());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn uncertain_result_keeps_the_encrypted_file() {
+        use cryptfile::pipeline::decrypt;
+        use cryptfile::pipeline::output::PublicationError;
+        let tmp = TempDir::new().unwrap();
+        let dir = sample(&tmp);
+        run(&dir, Action::Encrypt, &Options::default()).unwrap();
+        let (encrypted, output) = (encrypted_path(&dir), tmp.path().join("sortie"));
+        let config = DecryptConfig {
+            password: Zeroizing::new(b"motdepasse".to_vec()),
+            ..Default::default()
+        };
+        // Même résultat complet dans les deux cas : seule la certitude change.
+        decrypt(&encrypted, &output, &config, None).unwrap();
+        let job = job(&encrypted, Action::Decrypt, &shredding());
+        let uncertain = PublicationError::Uncertain {
+            output: output.clone(),
+            cause: std::io::Error::other("panne"),
+        };
+        let finish = |result| job.finish_decryption(&encrypted, &output, &config, result);
+        let failure = Job::failure(&finish(Err(uncertain.into())).unwrap_err());
+        assert!(!failure.harmless && failure.message.contains("est complet"));
+        assert!(encrypted.exists());
+
+        finish(Ok(0)).unwrap();
+        assert!(!encrypted.exists() && output.join("x").exists());
+    }
 }

@@ -3,7 +3,8 @@
 use super::super::restore::{restore_dir, restore_file};
 use super::*;
 use crate::pipeline::encrypt::{encrypt_dir, encrypt_stream};
-use crate::pipeline::output::CREATED;
+use crate::pipeline::output::{CREATED, OVERWRITTEN};
+use crate::util::locked_file::SYNC_FAILS;
 
 /// Déchiffre et retourne aussi le nombre de fichiers temporaires créés.
 fn decrypt_counting(input: &Path, output: &Path) -> (Result<usize>, usize) {
@@ -118,4 +119,67 @@ fn second_read_checks_the_global_mac_again() {
         assert!(restore_file(read(), compressed, &out, false, budget()).is_err());
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
+}
+
+/// Lecteur qui échoue après avoir rendu un peu de contenu.
+struct Failing(usize);
+
+impl Read for Failing {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.min(buf.len());
+        if n == 0 {
+            return Err(std::io::Error::other("panne"));
+        }
+        buf[..n].fill(b'a');
+        self.0 -= n;
+        Ok(n)
+    }
+}
+
+#[test]
+fn only_clear_output_is_overwritten_after_a_failure() {
+    let tmp = TempDir::new().unwrap();
+    let out = tmp.path().join("out");
+    let config = dec_cfg();
+    let budget = Budget::new(&out, &config.limits, &config.cancel);
+    OVERWRITTEN.set(0);
+    restore_file(Failing(100_000), false, &out, false, budget).unwrap_err();
+    assert_eq!(OVERWRITTEN.get(), 1);
+
+    let cfg = enc_cfg(Flags::empty());
+    encrypt_stream(&mut Failing(3_000_000), &out, &cfg, None).unwrap_err();
+    assert_eq!(OVERWRITTEN.get(), 1, "contenu chiffré : rien à écraser");
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
+}
+
+/// Un fichier n'est publié qu'après une synchronisation réussie.
+#[test]
+fn no_file_is_published_if_it_cannot_be_synchronised() {
+    let tmp = TempDir::new().unwrap();
+    let dir = make_sample_dir(tmp.path());
+    let (enc, out) = (tmp.path().join("enc"), tmp.path().join("out"));
+    let source = dir.join("a.txt");
+    for deniable in [false, true] {
+        let cfg = EncryptConfig {
+            deniable,
+            ..enc_cfg(Flags::empty())
+        };
+        SYNC_FAILS.set(true);
+        let results = [
+            encrypt(&source, &enc, &cfg, None),
+            encrypt_dir(&dir, &enc, &cfg, None),
+        ];
+        SYNC_FAILS.set(false);
+        for result in results {
+            assert!(format!("{:#}", result.unwrap_err()).contains("Synchronisation"));
+        }
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    encrypt(&source, &enc, &enc_cfg(Flags::empty()), None).unwrap();
+    SYNC_FAILS.set(true);
+    let result = decrypt(&enc, &out, &dec_cfg(), None);
+    SYNC_FAILS.set(false);
+    assert!(format!("{:#}", result.unwrap_err()).contains("Synchronisation"));
+    assert!(enc.exists() && !out.exists());
 }

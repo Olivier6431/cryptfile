@@ -172,7 +172,7 @@ pub(super) fn allow_writing(path: &Path, mut permissions: fs::Permissions) -> Re
         .with_context(|| format!("Fichier en lecture seule : {}", path.display()))
 }
 
-pub(super) fn overwrite_random(
+pub(crate) fn overwrite_random(
     mut file: &File,
     file_size: u64,
     pb: Option<&ProgressBar>,

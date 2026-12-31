@@ -47,7 +47,20 @@ impl Job {
             cancel: self.cancel.clone(),
             ..Default::default()
         };
-        let repaired = decrypt(path, output, &config, Some(pb)).inspect_err(|e| {
+        let decrypted = decrypt(path, output, &config, Some(pb));
+        self.finish_decryption(path, output, &config, decrypted)
+    }
+
+    /// Conclut le déchiffrement. Le fichier chiffré n'est supprimé qu'après un succès
+    /// complet : un résultat à la durabilité incertaine est une erreur.
+    pub(in crate::worker) fn finish_decryption(
+        &self,
+        path: &Path,
+        output: &Path,
+        config: &DecryptConfig,
+        decrypted: Result<usize>,
+    ) -> Result<()> {
+        let repaired = decrypted.inspect_err(|e| {
             if let Some(file) = e.downcast_ref::<HeavyFile>() {
                 self.refuse(path, file.clone());
             }
@@ -56,7 +69,7 @@ impl Job {
             self.repaired.borrow_mut().push(name(path));
         }
         if self.options.shred_after {
-            Self::delete_encrypted(path, output, &config)?;
+            Self::delete_encrypted(path, output, config)?;
         }
         Ok(())
     }
@@ -110,16 +123,9 @@ impl Job {
         self.refuse_heavy(&files)?;
 
         pb.set_length(to_u64(files.len().max(1)));
-        for (done, file) in files.iter().enumerate() {
+        self.each(&files, "déchiffré(s)", pb, |file| {
             self.decrypt_one(file, &decrypted_path(file), &ProgressBar::hidden())
-                .map_err(|e| Self::stopped(e, done, files.len()))?;
-            pb.inc(1);
-        }
-        let folder = name(&self.path);
-        Ok(format!(
-            "{} fichier(s) déchiffré(s) dans {folder}",
-            files.len()
-        ))
+        })
     }
 
     /// Nomme tous les fichiers trop coûteux : l'accord demandé porte sur chacun.

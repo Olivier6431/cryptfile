@@ -1,6 +1,7 @@
 //! Traitement d'un élément choisi.
 
 mod decrypt;
+mod doubts;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ use cryptfile::util::{
     Cancel, Cancelled, Leftover, is_cancelled, list_files, remove_empty_tree, secure_delete,
     secure_delete_with_progress, to_u64,
 };
+
+use doubts::Doubts;
 
 use super::planned_output;
 use super::state::Failure;
@@ -183,16 +186,34 @@ impl Job {
         }
 
         pb.set_length(to_u64(files.len().max(1)));
-        for (done, file) in files.iter().enumerate() {
+        self.each(&files, "chiffré(s)", pb, |file| {
             self.encrypt_in_place(file, &config)
-                .map_err(|e| Self::stopped(e, done, files.len()))?;
-            pb.inc(1);
-        }
-        let folder = name(&self.path);
-        Ok(format!(
-            "{} fichier(s) chiffré(s) dans {folder}",
-            files.len()
-        ))
+        })
+    }
+
+    /// Traite `files` un par un, et s'arrête au premier échec.
+    fn each(
+        &self,
+        files: &[PathBuf],
+        done: &str,
+        pb: &ProgressBar,
+        process: impl Fn(&Path) -> Result<()>,
+    ) -> Result<String> {
+        let mut doubts = Doubts::default();
+        let mut processed = 0usize;
+        let mut run = || {
+            for file in files {
+                doubts
+                    .set_aside(file, process(file))
+                    .map_err(|e| Self::stopped(e, processed, files.len()))?;
+                processed = processed.saturating_add(1);
+                pb.inc(1);
+            }
+            let folder = name(&self.path);
+            Ok(format!("{} fichier(s) {done} dans {folder}", files.len()))
+        };
+        let result = run();
+        doubts.conclude(result)
     }
 
     fn encrypt_in_place(&self, file: &Path, config: &EncryptConfig) -> Result<()> {

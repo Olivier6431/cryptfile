@@ -133,7 +133,8 @@ actuel n'a pas pu être essayé. Aucun réglage n'est réduit.
 
 | Crate | Rôle |
 |---|---|
-| `zeroize` | Efface les clés et mots de passe de la mémoire après usage |
+| `zeroize` | Efface les clés, mots de passe et blocs en clair après usage |
+| `zeroizing-alloc` | Efface toute mémoire rendue par le programme, bibliothèques comprises |
 | `region` | Tente d'empêcher l'écriture des clés dans le fichier d'échange |
 | `subtle` | Compare les empreintes en temps constant |
 
@@ -150,9 +151,12 @@ les effacent :
 sur la pile.
 
 Ces protections restent partielles. La saisie du mot de passe, l'interface
-graphique et le presse-papiers peuvent garder leurs propres copies. Les registres
-du processeur et la veille prolongée ne sont pas couverts, et le contenu des
-fichiers traités n'est pas effacé de la mémoire.
+graphique et le presse-papiers peuvent garder leurs propres copies tant que le programme
+est ouvert. Les registres du processeur et la veille prolongée ne sont pas couverts. Le
+cas du contenu des fichiers est décrit dans
+[protection-des-fichiers.md](protection-des-fichiers.md).
+
+`zeroizing-alloc` est publiée par 1Password. Aucun audit public n'est connu.
 
 ## Fichiers et données
 
@@ -176,6 +180,7 @@ décrits dans [protection-des-fichiers.md](protection-des-fichiers.md).
 |---|---|
 | `indicatif` | Suivi de la progression |
 | `fs4` | Espace disque libre, absent de la bibliothèque standard |
+| `rustix` | Fichier temporaire sans nom sous Linux, sans `unsafe` ici |
 | `winapi-util` | Identité d'un fichier sous Windows, sans `unsafe` ici |
 | `eframe` | Fenêtre et interface graphique, affichage par `glow` (OpenGL) |
 | `rfd` | Fenêtres « Choisir un fichier » du système |

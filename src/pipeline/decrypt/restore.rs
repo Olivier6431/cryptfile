@@ -10,7 +10,7 @@ use flate2::read::GzDecoder;
 
 use crate::pipeline::archive;
 use crate::pipeline::limits::{Budget, Limited};
-use crate::pipeline::output::{PendingDir, PendingOutput};
+use crate::pipeline::output::{self, Contents, PendingDir, PendingOutput, PublicationError};
 use crate::util::Leftover;
 
 /// Écrit `plain` dans le fichier `output`, sous un nom temporaire jusqu'à la fin.
@@ -21,9 +21,9 @@ pub(super) fn restore_file(
     overwrite: bool,
     budget: Budget<'_>,
 ) -> Result<()> {
-    let (temp, file) = PendingOutput::create(output)?;
+    let temp = PendingOutput::create(output, Contents::Clear)?;
     let mut writer = BufWriter::new(Limited {
-        inner: file,
+        inner: temp.file()?,
         budget,
     });
     if compressed {
@@ -34,18 +34,15 @@ pub(super) fn restore_file(
         std::io::copy(&mut plain, &mut writer).context("Déchiffrement échoué")?;
     }
     writer.flush()?;
-    writer
-        .get_ref()
-        .inner
-        .sync_all()
-        .context("fsync du fichier déchiffré")?;
-    drop(writer); // Windows ne renomme pas toujours un fichier ouvert.
+    drop(writer);
+    temp.sync()?;
     temp.persist(output, overwrite)
 }
 
 /// Extrait l'archive tar `plain` dans le dossier `output`.
 ///
-/// Un nouveau dossier est extrait sous un nom temporaire : il n'apparaît que complet.
+/// Un nouveau dossier est extrait sous un nom temporaire : il n'apparaît que complet et
+/// synchronisé.
 /// Avec `overwrite`, un dossier qui existait déjà est rempli directement, et laissé tel
 /// quel en cas d'échec : il peut contenir d'autres fichiers.
 pub(super) fn restore_dir(
@@ -55,6 +52,7 @@ pub(super) fn restore_dir(
     overwrite: bool,
     mut budget: Budget<'_>,
 ) -> Result<()> {
+    let cancel = budget.cancel();
     let mut extract = |target: &Path| {
         let admit = |size| budget.spend_entry(size);
         if compressed {
@@ -71,10 +69,18 @@ pub(super) fn restore_dir(
 
     // Sinon, ce dossier vient d'apparaître : ne pas y mélanger deux contenus.
     if overwrite && output.is_dir() {
-        return extract(output).map_err(|error| error.context(incomplete(output)));
+        return extract(output)
+            .and_then(|()| output::sync_existing(output, cancel))
+            .map_err(|error| {
+                if error.is::<PublicationError>() {
+                    return error; // Complet, mais peut-être pas durable.
+                }
+                error.context(incomplete(output))
+            });
     }
-    let temp = PendingDir::create(output)?;
-    if let Err(error) = extract(temp.path()) {
+    let mut temp = PendingDir::create(output)?;
+    // Avant d'être publié : une erreur du disque ne laisse alors aucun dossier.
+    if let Err(error) = extract(temp.path()).and_then(|()| temp.sync(cancel)) {
         let path = temp.path().to_path_buf();
         return match temp.discard() {
             Ok(()) => Err(error),

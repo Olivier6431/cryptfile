@@ -87,6 +87,10 @@ impl<'a> Budget<'a> {
         }
     }
 
+    pub(super) fn cancel(&self) -> &'a Cancel {
+        self.cancel
+    }
+
     /// Vérifie que `len` octets de plus tiennent sur le disque, sans les compter.
     pub(super) fn ensure_room(&self, len: u64) -> Result<(), OverLimit> {
         if let Some(max) = self.limits.max_bytes

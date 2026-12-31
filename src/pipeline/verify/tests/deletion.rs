@@ -167,3 +167,36 @@ mod windows {
         assert!(enc.exists());
     }
 }
+
+/// Un dossier sans fichier : seul le contrôle initial regarde le fichier chiffré.
+#[cfg(windows)]
+#[test]
+fn empty_folder_is_kept_if_the_encrypted_file_changed() {
+    let tmp = TempDir::new().unwrap();
+    let (dir, enc) = (tmp.path().join("d"), tmp.path().join("d.crypt"));
+    fs::create_dir_all(dir.join("vide")).unwrap();
+    encrypt_dir(&dir, &enc, &config(Flags::empty()), None).unwrap();
+    let checked = verified(&dir, &enc);
+    fs::hard_link(&enc, tmp.path().join("autre nom")).unwrap();
+    let error = checked.delete_source().unwrap_err();
+    assert!(format!("{error:#}").contains("plusieurs noms"), "{error:#}");
+    assert!(dir.join("vide").is_dir() && enc.exists());
+}
+
+/// Rien n'est supprimé, même les premiers fichiers, si le dernier a déjà changé.
+#[cfg(windows)]
+#[test]
+fn nothing_is_deleted_if_one_original_already_changed() {
+    let tmp = TempDir::new().unwrap();
+    let (dir, enc) = encrypted_dir(&tmp);
+    let files = crate::util::list_files(&dir).unwrap();
+    for file in &files {
+        let checked = verified(&dir, &enc);
+        let second = tmp.path().join("autre nom");
+        fs::hard_link(file, &second).unwrap();
+        let error = checked.delete_source().unwrap_err();
+        assert!(!error.is::<PartialDeletion>(), "{error:#}");
+        assert_eq!(crate::util::list_files(&dir).unwrap(), files);
+        fs::remove_file(second).unwrap();
+    }
+}
