@@ -78,16 +78,6 @@ impl PendingDir {
         Ok(())
     }
 
-    /// Rend au dossier ses droits habituels, puis le synchronise lui-même.
-    fn finish(&mut self) -> io::Result<()> {
-        #[cfg(unix)]
-        fs::set_permissions(&self.temp, self.permissions.clone())?;
-        if let Err(e) = sync_dir(&self.temp) {
-            self.doubt = Some(unless_serious(e)?);
-        }
-        Ok(())
-    }
-
     /// Donne au dossier son nom définitif, libre ou porté par un dossier vide. Son
     /// contenu doit déjà être synchronisé.
     ///
@@ -97,7 +87,11 @@ impl PendingDir {
     /// erreur, il ne l'est pas.
     pub(in crate::pipeline) fn persist(mut self, output: &Path) -> Result<()> {
         let context = || format!("Création de : {}", output.display());
-        self.finish().with_context(context)?;
+        if let Err(e) = sync_dir(&self.temp) {
+            self.doubt = Some(unless_serious(e).with_context(context)?);
+        }
+        #[cfg(unix)]
+        let opened = fs::File::open(&self.temp).with_context(context)?;
         let identity = identity::of_path(&self.temp)
             .with_context(context)?
             .identity;
@@ -130,6 +124,7 @@ impl PendingDir {
                     return Err(PublicationError::Unknown {
                         output: output.to_path_buf(),
                         temp: self.temp.clone(),
+                        clear: true,
                         cause,
                     }
                     .into());
@@ -138,6 +133,13 @@ impl PendingDir {
         };
         // À partir d'ici, ce contenu est celui de `output` : ne plus y toucher.
         self.settled = true;
+        // Privé jusqu'ici, même si la publication échoue.
+        #[cfg(unix)]
+        let doubt = opened
+            .set_permissions(self.permissions.clone())
+            .and_then(|()| opened.sync_all())
+            .err()
+            .or(doubt);
         doubt
             .map_or(Ok(()), Err)
             .and_then(|()| sync_parent(output))

@@ -1,6 +1,7 @@
 //! Opérations complètes, telles que l'interface les lance.
 
 mod deletion;
+mod states;
 
 use std::fs;
 

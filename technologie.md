@@ -174,6 +174,14 @@ n'est jamais écrite en clair sur le disque.
 L'ordre des lectures, les fichiers temporaires, l'espace disque et la suppression sont
 décrits dans [protection-des-fichiers.md](protection-des-fichiers.md).
 
+### Publication
+
+Une sortie n'est annoncée comme réussie qu'une fois synchronisée : fichiers, dossiers, puis
+nom définitif (`src/pipeline/output/durable.rs`). `PublicationError` distingue une sortie
+publiée à la durabilité incertaine et un état inconnu ; toute autre erreur signifie qu'elle
+n'est pas publiée. Les garanties de chaque système, et leurs limites, sont dans
+[protection-des-fichiers.md](protection-des-fichiers.md#durabilité-dune-sortie).
+
 ## Interface et outils
 
 | Crate | Rôle |

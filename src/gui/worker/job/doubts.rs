@@ -1,14 +1,11 @@
 //! Fichiers d'un dossier publiés sans que le système confirme leur enregistrement.
 
-use std::path::Path;
-
 use anyhow::Result;
 
 use cryptfile::pipeline::output::PublicationError;
 use cryptfile::util::Leftover;
 
 use super::SHOWN_ERRORS;
-use crate::widgets::name;
 
 /// Doutes à annoncer à la fin d'un dossier traité fichier par fichier.
 #[derive(Default)]
@@ -18,14 +15,14 @@ pub(super) struct Doubts {
 }
 
 impl Doubts {
-    /// Met de côté le doute sur `file` : il est complet et son original est gardé, donc
-    /// les fichiers suivants peuvent être traités. Rend toute autre erreur.
-    pub(super) fn set_aside(&mut self, file: &Path, result: Result<()>) -> Result<()> {
+    /// Met de côté un doute : le résultat est complet et son original est gardé, donc les
+    /// fichiers suivants peuvent être traités. Rend toute autre erreur.
+    pub(super) fn set_aside(&mut self, result: Result<()>) -> Result<()> {
         let Err(error) = result else { return Ok(()) };
         match error.downcast_ref() {
-            Some(PublicationError::Uncertain { cause, .. }) => {
+            Some(PublicationError::Uncertain { output, cause }) => {
                 self.cause = cause.to_string();
-                self.files.push(name(file));
+                self.files.push(output.display().to_string());
                 Ok(())
             }
             _ => Err(error),
@@ -59,9 +56,9 @@ mod tests {
     use super::*;
     use cryptfile::util::Cancelled;
 
-    fn uncertain() -> Result<()> {
+    fn uncertain(output: String) -> Result<()> {
         Err(PublicationError::Uncertain {
-            output: "a".into(),
+            output: output.into(),
             cause: std::io::Error::other("panne"),
         }
         .into())
@@ -70,25 +67,18 @@ mod tests {
     #[test]
     fn only_uncertain_files_are_set_aside() {
         let mut doubts = Doubts::default();
-        doubts.set_aside(Path::new("a"), Ok(())).unwrap();
+        doubts.set_aside(Ok(())).unwrap();
         assert_eq!(doubts.conclude(Ok("fini".into())).unwrap(), "fini");
 
         let mut doubts = Doubts::default();
-        assert!(
-            doubts
-                .set_aside(Path::new("a"), Err(Cancelled.into()))
-                .is_err()
-        );
+        assert!(doubts.set_aside(Err(Cancelled.into())).is_err());
         let unknown = PublicationError::Unknown {
             output: "a".into(),
             temp: "t".into(),
+            clear: true,
             cause: std::io::Error::other("panne"),
         };
-        assert!(
-            doubts
-                .set_aside(Path::new("a"), Err(unknown.into()))
-                .is_err()
-        );
+        assert!(doubts.set_aside(Err(unknown.into())).is_err());
     }
 
     #[test]
@@ -96,9 +86,7 @@ mod tests {
         for result in [Ok("fini".to_owned()), Err(Cancelled.into())] {
             let mut doubts = Doubts::default();
             for i in 0..7 {
-                doubts
-                    .set_aside(Path::new(&format!("f{i}")), uncertain())
-                    .unwrap();
+                doubts.set_aside(uncertain(format!("f{i}"))).unwrap();
             }
             let failure = super::super::Job::failure(&doubts.conclude(result).unwrap_err());
             assert!(!failure.harmless);

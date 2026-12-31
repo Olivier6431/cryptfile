@@ -5,7 +5,7 @@ use std::{fs, io};
 
 use anyhow::{Context, Result};
 
-use super::{PendingOutput, patiently, temporary_path, vanishing};
+use super::{Contents, PendingOutput, patiently, temporary_path, vanishing};
 use crate::pipeline::output::already_exists;
 use crate::pipeline::output::durable::sync_parent;
 use crate::pipeline::output::publication::{Fate, PublicationError, fate};
@@ -25,14 +25,10 @@ impl PendingOutput {
     /// erreur, il ne l'est pas, sauf avec [`Leftover`] : seul son nom temporaire reste.
     pub(in crate::pipeline) fn persist(mut self, output: &Path, overwrite: bool) -> Result<()> {
         let context = || format!("Création de : {}", output.display());
-        #[cfg(unix)]
-        self.file()?
-            .set_permissions(self.permissions.clone())
-            .with_context(context)?;
         let doubt = if !self.vanishing {
-            #[cfg(unix)]
-            self.file()?.sync_all().with_context(context)?; // Les droits.
-            self.file = None; // Windows ne renomme pas toujours un fichier ouvert.
+            if cfg!(windows) {
+                self.file = None; // Windows ne renomme pas toujours un fichier ouvert.
+            }
             if overwrite {
                 let renamed = attempt(output, || fs::rename(&self.temp, output));
                 self.settle(renamed, output)?
@@ -57,6 +53,7 @@ impl PendingOutput {
             });
             self.settle(linked, output)?
         };
+        let doubt = self.doubt.take().or(doubt);
         self.confirm(output, doubt)
     }
 
@@ -86,6 +83,7 @@ impl PendingOutput {
                 Err(PublicationError::Unknown {
                     output: output.to_path_buf(),
                     temp: self.temp.clone(),
+                    clear: self.contents == Contents::Clear,
                     cause,
                 }
                 .into())
@@ -108,8 +106,8 @@ impl PendingOutput {
             Ok(doubt) => {
                 patiently(|| fs::remove_file(&self.temp)).map_err(|e| {
                     Leftover(format!(
-                        "« {} » est complet, mais son nom temporaire n'a pas pu être \
-                         retiré ({e}) : {}",
+                        "« {} » est complet, mais son nom temporaire, qui donne accès \
+                         au même contenu, n'a pas pu être retiré ({e}) : {}",
                         output.display(),
                         self.temp.display()
                     ))
@@ -137,8 +135,12 @@ impl PendingOutput {
     /// Enregistre le nom définitif. Le fichier est déjà publié : il n'est plus supprimé.
     fn confirm(&self, output: &Path, doubt: Option<io::Error>) -> Result<()> {
         let confirmed = doubt.map_or(Ok(()), Err).and_then(|()| {
-            // Le nombre de noms du fichier a changé.
-            self.file.as_ref().map_or(Ok(()), std::fs::File::sync_all)?;
+            if let Some(file) = &self.file {
+                // Privé jusqu'ici, même si la publication échoue.
+                #[cfg(unix)]
+                file.set_permissions(self.permissions.clone())?;
+                file.sync_all()?; // Les droits et le nombre de noms ont changé.
+            }
             sync_parent(output)
         });
         confirmed.map_err(|cause| {

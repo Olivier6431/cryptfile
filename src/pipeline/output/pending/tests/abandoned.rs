@@ -70,7 +70,8 @@ fn child_of_the_sudden_stop_test() {
     let Some(folder) = std::env::var_os(CHILD_FOLDER) else {
         return;
     };
-    let pending = PendingOutput::create(&Path::new(&folder).join("out"), Contents::Clear).unwrap();
+    let mut pending =
+        PendingOutput::create(&Path::new(&folder).join("out"), Contents::Clear).unwrap();
     pending.file().unwrap().write_all(CONTENT).unwrap();
     pending.sync().unwrap();
     println!("pret");

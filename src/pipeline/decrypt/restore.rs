@@ -3,7 +3,7 @@
 //! Rien n'est écrit en clair ailleurs que dans la sortie elle-même.
 
 use std::io::{BufWriter, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use flate2::read::GzDecoder;
@@ -21,7 +21,7 @@ pub(super) fn restore_file(
     overwrite: bool,
     budget: Budget<'_>,
 ) -> Result<()> {
-    let temp = PendingOutput::create(output, Contents::Clear)?;
+    let mut temp = PendingOutput::create(output, Contents::Clear)?;
     let mut writer = BufWriter::new(Limited {
         inner: temp.file()?,
         budget,
@@ -53,12 +53,12 @@ pub(super) fn restore_dir(
     mut budget: Budget<'_>,
 ) -> Result<()> {
     let cancel = budget.cancel();
-    let mut extract = |target: &Path| {
+    let mut extract = |target: &Path, written: &mut dyn FnMut(PathBuf)| {
         let admit = |size| budget.spend_entry(size);
         if compressed {
-            archive::untar(GzDecoder::new(&mut plain), target, admit)?;
+            archive::untar(GzDecoder::new(&mut plain), target, admit, written)?;
         } else {
-            archive::untar(&mut plain, target, admit)?;
+            archive::untar(&mut plain, target, admit, written)?;
         }
         read_to_end(&mut plain)
     };
@@ -69,8 +69,10 @@ pub(super) fn restore_dir(
 
     // Sinon, ce dossier vient d'apparaître : ne pas y mélanger deux contenus.
     if overwrite && output.is_dir() {
-        return extract(output)
-            .and_then(|()| output::sync_existing(output, cancel))
+        // Les autres fichiers de ce dossier ne sont pas à nous : ne pas y toucher.
+        let mut written = Vec::new();
+        return extract(output, &mut |path| written.push(path))
+            .and_then(|()| output::sync_existing(output, &written, cancel))
             .map_err(|error| {
                 if error.is::<PublicationError>() {
                     return error; // Complet, mais peut-être pas durable.
@@ -80,7 +82,7 @@ pub(super) fn restore_dir(
     }
     let mut temp = PendingDir::create(output)?;
     // Avant d'être publié : une erreur du disque ne laisse alors aucun dossier.
-    if let Err(error) = extract(temp.path()).and_then(|()| temp.sync(cancel)) {
+    if let Err(error) = extract(temp.path(), &mut |_| ()).and_then(|()| temp.sync(cancel)) {
         let path = temp.path().to_path_buf();
         return match temp.discard() {
             Ok(()) => Err(error),

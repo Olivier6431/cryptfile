@@ -204,7 +204,7 @@ impl Job {
         let mut run = || {
             for file in files {
                 doubts
-                    .set_aside(file, process(file))
+                    .set_aside(process(file))
                     .map_err(|e| Self::stopped(e, processed, files.len()))?;
                 processed = processed.saturating_add(1);
                 pb.inc(1);

@@ -9,7 +9,7 @@
 
 use std::cell::Cell;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
 
@@ -44,6 +44,8 @@ const MAX_METADATA: u64 = 8 * 1024 * 1024;
 /// `admit` reçoit la taille de chaque élément avant son écriture, et peut la refuser.
 /// La taille est celle du fichier restitué, même s'il est stocké sans ses trous.
 ///
+/// `written` reçoit le chemin de chaque élément une fois écrit.
+///
 /// # Errors
 ///
 /// Échoue si l'archive est invalide, si `admit` refuse un élément ou s'il ne peut pas
@@ -52,6 +54,7 @@ pub fn untar<R: Read>(
     reader: R,
     output_dir: &Path,
     mut admit: impl FnMut(u64) -> io::Result<()>,
+    mut written: impl FnMut(PathBuf),
 ) -> Result<()> {
     // Sous Windows, donne un chemin sans limite de longueur.
     let output = output_dir
@@ -76,14 +79,29 @@ pub fn untar<R: Read>(
         if entry.header().entry_type().is_dir() {
             dirs.push(entry);
         } else {
-            entry.unpack_in(&output).with_context(context)?;
+            let path = destination(&output, &entry.path().with_context(context)?);
+            // Faux si l'élément est ignoré, car il sortirait du dossier.
+            if entry.unpack_in(&output).with_context(context)? {
+                written(path);
+            }
         }
     }
     dirs.sort_by(|a, b| b.path_bytes().cmp(&a.path_bytes()));
     for mut dir in dirs {
-        dir.unpack_in(&output).with_context(context)?;
+        let path = destination(&output, &dir.path().with_context(context)?);
+        if dir.unpack_in(&output).with_context(context)? {
+            written(path);
+        }
     }
     Ok(())
+}
+
+/// Endroit où `tar` écrit l'élément `name` : il ignore les racines et les `.`.
+fn destination(output: &Path, name: &Path) -> PathBuf {
+    let parts = name
+        .components()
+        .filter(|c| matches!(c, Component::Normal(_)));
+    output.join(parts.collect::<PathBuf>())
 }
 
 /// Lecteur arrêté après `allowance` octets.
@@ -129,7 +147,7 @@ mod tests {
 
         let dst = tmp.path().join("dst");
         fs::create_dir(&dst).unwrap();
-        untar(tar_bytes.as_slice(), &dst, |_| Ok(())).unwrap();
+        untar(tar_bytes.as_slice(), &dst, |_| Ok(()), |_| ()).unwrap();
 
         assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"contenu A");
         assert_eq!(
@@ -164,10 +182,15 @@ mod tests {
 
         let tmp = TempDir::new().unwrap();
         let mut announced = Vec::new();
-        let result = untar(&bytes[..], tmp.path(), |size| {
-            announced.push(size);
-            Err(io::Error::other("trop grand"))
-        });
+        let result = untar(
+            &bytes[..],
+            tmp.path(),
+            |size| {
+                announced.push(size);
+                Err(io::Error::other("trop grand"))
+            },
+            |_| (),
+        );
         assert!(result.is_err());
         assert_eq!(announced, [real]);
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
@@ -178,7 +201,7 @@ mod tests {
         let endless = header(tar::EntryType::GNULongName, "././@LongLink", 1 << 40);
         let bytes = endless.as_bytes().chain(io::repeat(b'a'));
         let tmp = TempDir::new().unwrap();
-        let error = untar(bytes, tmp.path(), |_| Ok(())).unwrap_err();
+        let error = untar(bytes, tmp.path(), |_| Ok(()), |_| ()).unwrap_err();
         assert!(format!("{error:#}").contains("trop longues"), "{error:#}");
     }
 }

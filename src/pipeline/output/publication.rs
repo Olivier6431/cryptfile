@@ -31,6 +31,8 @@ pub enum PublicationError {
         output: PathBuf,
         /// Nom temporaire, qui existe peut-être encore.
         temp: PathBuf,
+        /// Vrai si le contenu est en clair.
+        clear: bool,
         /// Réponse du système.
         cause: io::Error,
     },
@@ -50,12 +52,15 @@ impl fmt::Display for PublicationError {
             Self::Unknown {
                 output,
                 temp,
+                clear,
                 cause,
             } => write!(
                 f,
                 "Impossible de savoir si « {} » a été créé ({cause}). Rien n'a été supprimé, \
-                 et le fichier de départ est gardé. Vérifiez cet élément, et peut-être : {}",
+                 et le fichier de départ est gardé. Vérifiez cet élément. S'il manque, son \
+                 contenu{} est peut-être ici : {}",
                 output.display(),
+                if *clear { ", en clair," } else { "" },
                 temp.display()
             ),
         }

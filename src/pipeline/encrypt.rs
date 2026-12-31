@@ -243,7 +243,7 @@ fn encrypt_to_temp<R: Read>(
 
     // ── 7. Écriture (compression streamée) ───────────────────────────────────
     // `pending` supprime le fichier temporaire si une erreur survient.
-    let pending = PendingOutput::create(output, Contents::Encrypted)?;
+    let mut pending = PendingOutput::create(output, Contents::Encrypted)?;
     write_output(
         reader,
         pending.file()?,

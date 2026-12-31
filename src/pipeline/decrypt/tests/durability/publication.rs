@@ -80,7 +80,8 @@ fn unknown_state_deletes_nothing() {
         let place = left.first().unwrap_or(&sample.out);
         sample.assert_complete(place);
         let shown = place.file_name().unwrap().to_str().unwrap();
-        assert!(format!("{error:#}").contains(shown));
+        let text = format!("{error:#}");
+        assert!(text.contains(shown) && text.contains("en clair"));
     }
 }
 
@@ -118,7 +119,10 @@ fn single_files_follow_the_same_rules() {
             }
             let _armed =
                 faults::arm(&[(Point::PublishAnswer, 0, other), (Point::Inspect, 0, other)]);
-            assert!(unknown(&run(encrypting, overwrite).unwrap_err()));
+            let error = run(encrypting, overwrite).unwrap_err();
+            assert!(unknown(&error));
+            // Un reste chiffré n'est pas annoncé comme étant en clair.
+            assert_eq!(format!("{error:#}").contains("en clair"), !encrypting);
             assert!(encrypting || fs::read(output).unwrap() == b"contenu");
             fs::remove_file(output).unwrap();
         }

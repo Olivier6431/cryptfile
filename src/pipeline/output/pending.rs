@@ -23,6 +23,9 @@ use crate::util::identity::{self, Identity};
 use crate::util::secure_delete;
 use crate::util::secure_delete::overwrite_random;
 
+use super::durable::is_unsupported;
+#[cfg(test)]
+use crate::util::faults::{self, Point};
 #[cfg(test)]
 use crate::util::locked_file::SYNC_FAILS;
 
@@ -57,6 +60,8 @@ pub(in crate::pipeline) struct PendingOutput {
     contents: Contents,
     /// Le contenu porte son nom définitif, ou son état est inconnu : ne plus y toucher.
     settled: bool,
+    /// Raison pour laquelle le contenu n'a pas pu être synchronisé.
+    doubt: Option<io::Error>,
     /// Retrouve ce fichier, quel que soit son nom.
     identity: Identity,
     /// Droits qu'un fichier ordinaire aurait eus ici.
@@ -103,6 +108,7 @@ impl PendingOutput {
             vanishing,
             contents,
             settled: false,
+            doubt: None,
             identity,
             #[cfg(unix)]
             permissions,
@@ -115,12 +121,24 @@ impl PendingOutput {
     }
 
     /// Force l'écriture du contenu sur le disque.
-    pub(in crate::pipeline) fn sync(&self) -> Result<()> {
+    ///
+    /// Si le système de fichiers ne sait pas le faire, la publication sera incertaine.
+    ///
+    /// # Errors
+    ///
+    /// Échoue en cas d'erreur du disque.
+    pub(in crate::pipeline) fn sync(&mut self) -> Result<()> {
         #[cfg(test)]
         anyhow::ensure!(!SYNC_FAILS.get(), "Synchronisation refusée (test)");
-        self.file()?
-            .sync_all()
-            .context("Synchronisation du fichier de sortie")
+        #[cfg(test)]
+        let result = faults::check(Point::File, &self.temp).and(self.file()?.sync_all());
+        #[cfg(not(test))]
+        let result = self.file()?.sync_all();
+        match result {
+            Err(e) if is_unsupported(&e) => self.doubt = Some(e),
+            result => result.context("Synchronisation du fichier de sortie")?,
+        }
+        Ok(())
     }
 
     /// Écrase le contenu en clair encore ouvert, au mieux.

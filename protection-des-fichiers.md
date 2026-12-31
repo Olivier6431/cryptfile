@@ -23,8 +23,9 @@ Une sortie porte un nom temporaire, `.cryptfile-` suivi de 16 caractères et de 
 jusqu'à ce qu'elle soit complète et synchronisée (`src/pipeline/output/pending.rs`).
 La synchronisation est décrite [plus bas](#durabilité-dune-sortie).
 
-- **Accès** : sous Linux et macOS, seul l'utilisateur peut la lire pendant l'écriture.
-  Les droits habituels reviennent à la fin. Sous Windows, aucun autre programme ne peut
+- **Accès** : sous Linux et macOS, seul l'utilisateur peut la lire jusqu'à sa publication.
+  Les droits habituels reviennent juste après : un reste n'est donc jamais lisible par les
+  autres. Sous Windows, aucun autre programme ne peut
   ouvrir le fichier en cours ; ses droits sont ceux du dossier. Dans un dossier en cours
   d'extraction, les fichiers déjà écrits ne sont pas verrouillés.
 - **Arrêt brutal** : un fichier disparaît avec le programme. Windows le supprime à la
@@ -60,7 +61,8 @@ succès, cryptfile demande donc l'écriture sur le disque (`src/pipeline/output/
 4. le dossier parent, qui contient ce nom.
 
 Les étapes 1 et 2 ont lieu avant la publication : si le disque refuse, rien n'est publié.
-Un fichier seul suit les mêmes étapes, au chiffrement comme au déchiffrement.
+Un fichier seul suit les mêmes étapes, au chiffrement comme au déchiffrement. Les droits
+définitifs sont donnés après la publication, et synchronisés aussi.
 
 | État | Ce que fait cryptfile |
 |---|---|
@@ -72,6 +74,16 @@ Un fichier seul suit les mêmes étapes, au chiffrement comme au déchiffrement.
 Après une erreur de publication, cryptfile cherche où se trouve vraiment l'élément, par
 son identité et non par son nom. Une durabilité incertaine n'est jamais annoncée comme
 un succès et empêche la suppression automatique.
+
+**Synchronisation impossible ou erreur du disque ?** Certains systèmes de fichiers ne
+savent pas synchroniser un élément. Le résultat est alors publié, avec un avertissement.
+Une vraie erreur de lecture ou d'écriture empêche la publication.
+
+**Fichier protégé** : pour synchroniser un fichier que ses droits empêchent d'ouvrir,
+cryptfile ajoute un seul droit, puis les remet tous à l'identique, même après une erreur.
+Sous Windows, il retire l'attribut « lecture seule ». Sous Unix, il ajoute la lecture au
+propriétaire, jamais l'écriture ni un droit pour les autres. Les listes d'accès (ACL) ne
+changent pas. Seuls les fichiers écrits par l'opération sont concernés.
 
 ### Selon le système
 
