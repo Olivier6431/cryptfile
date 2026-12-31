@@ -32,11 +32,14 @@ use chunks::decrypt_chunks;
 
 // ─── Config publique ─────────────────────────────────────────────────────────
 
+/// Paramètres d'un déchiffrement.
 #[derive(Default)]
 pub struct DecryptConfig {
     /// Mot de passe, zéroïsé automatiquement à la libération.
     pub password: Zeroizing<Vec<u8>>,
+    /// Keyfiles utilisés au chiffrement.
     pub keyfiles: Vec<PathBuf>,
+    /// Sans effet : l'en-tête indique si l'ordre compte.
     pub keyfile_ordered: bool,
     /// Remplace une sortie existante au lieu de la refuser.
     pub overwrite: bool,

@@ -91,7 +91,9 @@ pub fn ensure_covers(inner: &KdfParams) -> Result<()> {
 
 /// Début d'enveloppe à écrire tel quel, et cipher à appliquer à la suite.
 pub struct Sealed {
+    /// Sel et nonce, à écrire en clair au début du fichier.
     pub prefix: [u8; OVERHEAD as usize],
+    /// Flux qui chiffre la suite du fichier.
     pub cipher: Box<XChaCha20>,
 }
 
@@ -178,6 +180,7 @@ pub struct CipherWriter<W: Write> {
 }
 
 impl<W: Write> CipherWriter<W> {
+    /// Chiffre avec `cipher` tout ce qui est écrit dans `inner`.
     pub fn new(inner: W, cipher: Box<XChaCha20>) -> Self {
         Self { inner, cipher }
     }
@@ -203,6 +206,7 @@ pub struct CipherReader<R: Read> {
 }
 
 impl<R: Read> CipherReader<R> {
+    /// Déchiffre avec `cipher` tout ce qui est lu depuis `inner`.
     pub fn new(inner: R, cipher: Box<XChaCha20>) -> Self {
         Self { inner, cipher }
     }

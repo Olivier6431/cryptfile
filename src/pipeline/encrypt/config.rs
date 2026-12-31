@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 use crate::crypto::kdf::KdfParams;
 use crate::format::header::Flags;
 
+/// Paramètres d'un chiffrement.
 #[derive(Clone)]
 pub struct EncryptConfig {
     /// Mot de passe, zéroïsé automatiquement à la libération.
@@ -15,7 +16,9 @@ pub struct EncryptConfig {
     pub keyfiles: Vec<PathBuf>,
     /// Si `true`, l'ordre des keyfiles est significatif pour le hash.
     pub keyfile_ordered: bool,
+    /// Options à activer et à enregistrer dans l'en-tête.
     pub flags: Flags,
+    /// Réglages Argon2id.
     pub kdf_params: KdfParams,
     /// Commentaire en clair stocké dans l'en-tête (peut être vide).
     pub comment: String,

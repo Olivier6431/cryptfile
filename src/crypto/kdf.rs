@@ -16,12 +16,16 @@ use crate::crypto::secret::{Secret, with_clean_stack};
 
 /// Mode standard : rapide tout en restant résistant aux GPU.
 pub const STD_MEMORY_KIB: u32 = 256 * 1024; // 256 MiB
+/// Passes du mode standard.
 pub const STD_ITERATIONS: u32 = 4;
+/// Parallélisme du mode standard.
 pub const STD_PARALLELISM: u32 = 4;
 
 /// Mode paranoïaque : identique à Picocrypt (1 GiB, 8 passes).
 pub const PAR_MEMORY_KIB: u32 = 1024 * 1024; // 1 GiB
+/// Passes du mode paranoïaque.
 pub const PAR_ITERATIONS: u32 = 8;
+/// Parallélisme du mode paranoïaque.
 pub const PAR_PARALLELISM: u32 = 8;
 
 /// Bornes de validation des paramètres KDF.
@@ -31,17 +35,24 @@ pub const PAR_PARALLELISM: u32 = 8;
 /// bornes sont appliquées au chiffrement pour ne jamais produire un fichier
 /// que l'outil refuserait ensuite de lire.
 pub const MAX_MEMORY_KIB: u32 = 4 * 1024 * 1024; // 4 GiB
+/// Nombre maximal de passes accepté.
 pub const MAX_ITERATIONS: u32 = 64;
+/// Parallélisme maximal accepté.
 pub const MAX_PARALLELISM: u32 = 64;
 
+/// Réglages Argon2id, enregistrés en clair dans l'en-tête.
 #[derive(Debug, Clone, Zeroize)]
 pub struct KdfParams {
+    /// Mémoire, en Kio.
     pub memory_kib: u32,
+    /// Nombre de passes.
     pub iterations: u32,
+    /// Nombre de voies parallèles.
     pub parallelism: u32,
 }
 
 impl KdfParams {
+    /// Réglages par défaut.
     pub fn standard() -> Self {
         Self {
             memory_kib: STD_MEMORY_KIB,
@@ -50,6 +61,7 @@ impl KdfParams {
         }
     }
 
+    /// Réglages du mode paranoïaque.
     pub fn paranoid() -> Self {
         Self {
             memory_kib: PAR_MEMORY_KIB,

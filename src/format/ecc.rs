@@ -21,8 +21,11 @@ use anyhow::Result;
 use reed_solomon::{Decoder, Encoder};
 use std::sync::OnceLock;
 
+/// Octets de données par bloc.
 pub const DATA_BYTES: usize = 128;
+/// Octets de parité ajoutés à chaque bloc.
 pub const PARITY_BYTES: usize = 8;
+/// Taille d'un bloc encodé.
 pub const ENCODED_BYTES: usize = DATA_BYTES + PARITY_BYTES; // 136
 
 // ─── Instances en singleton (évite de recalculer le polynôme générateur) ─────
@@ -145,15 +148,7 @@ pub fn encode_slice(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Décode un slice RS-encodé, en réparant les blocs corrompus quand c'est possible.
-///
-/// `encoded` doit être un multiple de `ENCODED_BYTES` (136).
-/// Chaque bloc dont la parité est incohérente passe par [`repair_block`]
-/// (correction jusqu'à 2 bytes, positions inconnues). Les blocs réparés sont
-/// listés dans `repaired_blocks` ; ceux qui restent irréparables gardent leurs
-/// bytes bruts et sont listés dans `corrupt_blocks` (l'AEAD tranchera).
-///
-/// Pour tronquer au bon endroit, utiliser la longueur originale stockée dans le Header.
+/// Résultat de [`decode_slice`].
 pub struct DecodeResult {
     /// Bytes décodés (potentiellement zero-paddés sur le dernier bloc).
     pub data: Vec<u8>,
@@ -163,6 +158,15 @@ pub struct DecodeResult {
     pub corrupt_blocks: Vec<usize>,
 }
 
+/// Décode un slice RS-encodé, en réparant les blocs corrompus quand c'est possible.
+///
+/// `encoded` doit être un multiple de `ENCODED_BYTES` (136).
+/// Chaque bloc dont la parité est incohérente passe par [`repair_block`]
+/// (correction jusqu'à 4 bytes, positions inconnues). Les blocs réparés sont
+/// listés dans `repaired_blocks` ; ceux qui restent irréparables gardent leurs
+/// bytes bruts et sont listés dans `corrupt_blocks` (l'AEAD tranchera).
+///
+/// Pour tronquer au bon endroit, utiliser la longueur originale stockée dans le Header.
 pub fn decode_slice(encoded: &[u8]) -> Result<DecodeResult> {
     if !encoded.len().is_multiple_of(ENCODED_BYTES) {
         anyhow::bail!(

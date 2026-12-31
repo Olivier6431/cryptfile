@@ -43,11 +43,13 @@ mod parse;
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
+/// Identifiant placé au début de chaque fichier.
 pub const MAGIC: [u8; 9] = *b"CRYPTFIL\x00";
 /// v2 : l'en-tête complet est couvert par le MAC global keyed (BLAKE3).
 /// Le checksum de fin d'en-tête ne sert qu'à détecter la corruption accidentelle ;
 /// l'authenticité (flags, commentaire, params KDF…) est garantie par le MAC.
 pub const CURRENT_VERSION: u16 = 2;
+/// Taille maximale du commentaire, en octets.
 pub const MAX_COMMENT_LEN: usize = 65_535;
 
 /// Taille du header hors commentaire (octets).
@@ -79,24 +81,33 @@ bitflags! {
 
 // ─── Struct Header ────────────────────────────────────────────────────────────
 
+/// En-tête d'un fichier chiffré. Tous ses champs sont lisibles sans mot de passe.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
+    /// Options utilisées au chiffrement.
     pub flags: Flags,
 
     /// Commentaire en clair (max 65 535 bytes UTF-8). Vide par défaut.
     pub comment: String,
 
     // Argon2id
+    /// Mémoire Argon2id, en Kio.
     pub argon2_mem_kib: u32,
+    /// Passes Argon2id.
     pub argon2_iter: u32,
+    /// Parallélisme Argon2id.
     pub argon2_para: u32,
+    /// Sel Argon2id, aléatoire.
     pub argon2_salt: [u8; 32],
 
     // HKDF
+    /// Sel HKDF, aléatoire.
     pub hkdf_salt: [u8; 32],
 
     // Nonces
+    /// Nonce XChaCha20 du premier bloc, incrémenté ensuite.
     pub xchacha_nonce: [u8; 24],
+    /// Nonce AES-GCM du premier bloc, incrémenté ensuite.
     pub aes_nonce: [u8; 12],
 
     // Hashes de vérification (stockés en clair dans l'en-tête)

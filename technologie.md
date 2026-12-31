@@ -57,12 +57,43 @@ Chiffrer deux fois le même fichier donne donc deux résultats différents.
 - **Numéro de bloc authentifié** : empêche de déplacer des blocs. Le tag BLAKE3
   final détecte en plus un fichier tronqué ou un en-tête modifié.
 
+### Normes et statut de chaque choix
+
+| Choix | Référence | Statut |
+|---|---|---|
+| AES-256-GCM | FIPS 197, NIST SP 800-38D | Norme |
+| ChaCha20-Poly1305 | RFC 8439 | RFC |
+| XChaCha20 (nonce de 24 octets) | `draft-irtf-cfrg-xchacha-03` | **Brouillon expiré en 2020, jamais devenu une RFC** |
+| Argon2id | RFC 9106 | RFC |
+| HKDF | RFC 5869 | RFC, avec HMAC-SHA3-256 au lieu de SHA-2 |
+| SHA3-256 | FIPS 202 | Norme |
+| BLAKE3 | Publication de ses auteurs | **Pas une norme** |
+
+- **XChaCha20** est gardé malgré son statut : il est très utilisé, notamment par
+  libsodium, et prolonge ChaCha20 sans changer son cœur. AES-GCM seul aurait un
+  nonce de 12 octets, moins confortable à tirer au hasard.
+- **BLAKE3** sert à l'intégrité globale, en plus du tag de chaque bloc. Le
+  chiffrement ne repose pas sur lui.
+- **Nonces** : le premier est aléatoire, puis augmente de 1 à chaque bloc. Les sels
+  étant propres à chaque fichier, une clé ne sert qu'à un seul fichier.
+- **Keyfiles** : leur empreinte SHA3-256 est combinée par XOR à la sortie
+  d'Argon2id, puis tout passe par HKDF. Sans l'un des deux secrets, la clé reste
+  inconnue. C'est un assemblage propre à cryptfile, **à faire relire en priorité
+  lors d'un audit**.
+- **ANSSI et BSI** : le guide du BSI (TR-02102-1, 2026) ne cite ni ChaCha20 ni
+  X25519. cryptfile ne peut donc pas s'en réclamer.
+
 ### Réglages Argon2id
 
 | Mode | Mémoire | Passes | Parallélisme |
 |---|---|---|---|
 | Standard | 256 Mio | 4 | 4 |
 | Paranoïaque | 1 Gio | 8 | 8 |
+
+À titre de comparaison, la RFC 9106 recommande 64 Mio et 3 passes quand la mémoire
+est limitée, et l'[OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+demande au moins 19 Mio et 2 passes. Le premier choix de la RFC, 2 Gio et 1 passe, utilise
+plus de mémoire que le mode standard.
 
 Les réglages lus dans un fichier sont bornés (4 Gio, 64 passes), pour limiter
 l'effet d'un fichier piégé.
@@ -175,11 +206,14 @@ src/
 `tests/fixtures/` contient des fichiers créés par d'anciennes versions, pour
 vérifier qu'ils restent lisibles. Il ne faut pas les régénérer.
 
+`tests/vectors/` contient des résultats publiés par le NIST, les RFC, Wycheproof et
+les auteurs des algorithmes. Chaque fichier indique sa source.
+
 ## Contrôle qualité
 
 | Outil | Rôle |
 |---|---|
-| `cargo test` | Tests automatiques |
+| `cargo test` | Tests automatiques, dont les vecteurs officiels |
 | `cargo clippy` | Erreurs courantes et style |
 | `cargo audit` | Failles connues dans les dépendances |
 | `cargo deny` | Failles, sources et licences des dépendances |

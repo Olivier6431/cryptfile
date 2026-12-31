@@ -172,7 +172,8 @@ Différences avec la ligne de commande :
 ## Sécurité
 
 Les algorithmes, leurs réglages et le format de fichier sont décrits dans
-[technologie.md](technologie.md).
+[technologie.md](technologie.md), et les attaques prises en compte dans
+[modele-de-menace.md](modele-de-menace.md).
 
 ### Ce que cryptfile protège
 

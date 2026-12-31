@@ -3,6 +3,8 @@
 - Usage et limites connues : @README.md
 - Algorithmes, dépendances, format et organisation du code : `technologie.md`, à
   lire avant de toucher à `src/crypto`, `src/format` ou `src/pipeline`.
+- Attaques prises en compte ou non : `modele-de-menace.md`, à relire et mettre à
+  jour avant toute modification cryptographique.
 
 Mets à jour le document concerné dans le même changement que le code. Commentaires,
 messages et documentation en français ; identifiants en anglais.
@@ -16,9 +18,6 @@ messages et documentation en français ; identifiants en anglais.
 - Ne compacte pas le code et ne supprime pas de tests pour tenir la limite.
 - Un découpage ne change pas le comportement : fais-le à part des autres
   changements.
-
-À découper avant d'y ajouter du code (retire les fichiers devenus conformes) :
-`format/header.rs`, `util/secure_delete.rs`, `format/ecc.rs`.
 
 ## Objectif : protéger ses propres fichiers
 
