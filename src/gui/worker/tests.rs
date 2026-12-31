@@ -2,7 +2,11 @@
 
 use std::fs;
 
+use anyhow::Result;
+use cryptfile::crypto::kdf::KdfParams;
+use cryptfile::format::header::Flags;
 use tempfile::TempDir;
+use zeroize::Zeroizing;
 
 use super::*;
 
