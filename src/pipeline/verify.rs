@@ -78,6 +78,7 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
         expected
             .update_reader(file)
             .context("Relecture de la source")?;
+        // L'égalité de `blake3::Hash` est à temps constant.
         anyhow::ensure!(
             found.finalize() == expected.finalize(),
             "Le contenu chiffré diffère de la source"

@@ -35,7 +35,6 @@
 
 use anyhow::Result;
 use bitflags::bitflags;
-use std::io::Write;
 
 use crate::crypto::kdf::KdfParams;
 use crate::format::ecc;
@@ -148,38 +147,38 @@ impl Header {
         let mut buf = Vec::with_capacity(self.serialized_size());
 
         // Magic
-        buf.write_all(&MAGIC).unwrap();
+        buf.extend_from_slice(&MAGIC);
 
         // Version
-        buf.write_all(&CURRENT_VERSION.to_le_bytes()).unwrap();
+        buf.extend_from_slice(&CURRENT_VERSION.to_le_bytes());
 
         // Flags
-        buf.write_all(&self.flags.bits().to_le_bytes()).unwrap();
+        buf.extend_from_slice(&self.flags.bits().to_le_bytes());
 
         // Commentaire
         let comment_bytes = self.comment.as_bytes();
         let comment_len = comment_bytes.len() as u32;
-        buf.write_all(&comment_len.to_le_bytes()).unwrap();
-        buf.write_all(comment_bytes).unwrap();
+        buf.extend_from_slice(&comment_len.to_le_bytes());
+        buf.extend_from_slice(comment_bytes);
 
         // Argon2 params
-        buf.write_all(&self.argon2_mem_kib.to_le_bytes()).unwrap();
-        buf.write_all(&self.argon2_iter.to_le_bytes()).unwrap();
-        buf.write_all(&self.argon2_para.to_le_bytes()).unwrap();
+        buf.extend_from_slice(&self.argon2_mem_kib.to_le_bytes());
+        buf.extend_from_slice(&self.argon2_iter.to_le_bytes());
+        buf.extend_from_slice(&self.argon2_para.to_le_bytes());
 
         // Salts & nonces
-        buf.write_all(&self.argon2_salt).unwrap();
-        buf.write_all(&self.hkdf_salt).unwrap();
-        buf.write_all(&self.xchacha_nonce).unwrap();
-        buf.write_all(&self.aes_nonce).unwrap();
+        buf.extend_from_slice(&self.argon2_salt);
+        buf.extend_from_slice(&self.hkdf_salt);
+        buf.extend_from_slice(&self.xchacha_nonce);
+        buf.extend_from_slice(&self.aes_nonce);
 
         // Hashes de vérification
-        buf.write_all(&self.key_hash).unwrap();
-        buf.write_all(&self.keyfile_hash).unwrap();
+        buf.extend_from_slice(&self.key_hash);
+        buf.extend_from_slice(&self.keyfile_hash);
 
         // Checksum BLAKE3 de tout ce qui précède
         let checksum = blake3::hash(&buf);
-        buf.write_all(checksum.as_bytes()).unwrap();
+        buf.extend_from_slice(checksum.as_bytes());
 
         Ok(buf)
     }

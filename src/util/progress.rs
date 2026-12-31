@@ -29,7 +29,8 @@ fn base_style() -> ProgressStyle {
         "{spinner:.green} {msg:.bold.cyan} [{wide_bar:.cyan/blue}] \
          {bytes}/{total_bytes} ({bytes_per_sec}, ETA {eta})",
     )
-    .unwrap()
+    // Modèle constant, vérifié par les tests.
+    .expect("modèle de barre valide")
     .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "✓"])
     .progress_chars("█▓░")
 }
@@ -75,7 +76,8 @@ pub fn spinner(msg: &str) -> ProgressBar {
     let pb = ProgressBar::new_spinner();
     pb.set_style(
         ProgressStyle::with_template("{spinner:.yellow} {msg}")
-            .unwrap()
+            // Modèle constant, vérifié par les tests.
+            .expect("modèle de barre valide")
             .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "✓"]),
     );
     pb.set_message(msg.to_string());

@@ -177,9 +177,8 @@ pub fn decode_slice(encoded: &[u8]) -> Result<DecodeResult> {
     let mut repaired_blocks = Vec::new();
     let mut corrupt_blocks = Vec::new();
 
-    for (block_idx, chunk) in encoded.chunks_exact(ENCODED_BYTES).enumerate() {
-        let block: &[u8; ENCODED_BYTES] = chunk.try_into().unwrap();
-
+    let (blocks, _) = encoded.as_chunks::<ENCODED_BYTES>();
+    for (block_idx, block) in blocks.iter().enumerate() {
         if verify_block(block) {
             data.extend_from_slice(&block[..DATA_BYTES]);
         } else if let Some(repaired) = repair_block(block) {

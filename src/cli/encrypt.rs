@@ -6,13 +6,13 @@ use zeroize::Zeroizing;
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::encrypt::EncryptConfig;
-use cryptfile::pipeline::output::ensure_available;
+use cryptfile::pipeline::output::{encrypted_path, ensure_available, is_encrypted};
 use cryptfile::pipeline::{ensure_keyfiles_outside, verify_encrypted};
-use cryptfile::util::progress;
+use cryptfile::util::{list_files, progress};
 
 use super::args::EncryptArgs;
 use super::password::read_password_confirm;
-use super::paths::{default_dir_output, default_encrypt_output, ensure_output_outside_dir};
+use super::paths::{default_dir_output, ensure_output_outside_dir};
 use super::shred::shred_dir;
 
 pub fn run(args: EncryptArgs) -> Result<()> {
@@ -70,23 +70,20 @@ pub fn run(args: EncryptArgs) -> Result<()> {
     if args.input.is_dir() && args.per_file {
         // Mode explicite : chiffrement de chaque fichier du dossier individuellement.
         // ⚠ Révèle les noms, tailles et l'arborescence des fichiers.
-        let files: Vec<_> = walkdir::WalkDir::new(&args.input)
+        let files: Vec<_> = list_files(&args.input)?
             .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
-            .filter(|e| !e.path().to_string_lossy().ends_with(".crypt"))
+            .filter(|f| !is_encrypted(f))
             .collect();
 
         // Tout vérifier d'abord, pour ne pas s'arrêter au milieu du dossier.
-        for entry in &files {
-            ensure_available(&default_encrypt_output(entry.path()), args.force)?;
+        for path in &files {
+            ensure_available(&encrypted_path(path), args.force)?;
         }
 
         println!("{} fichier(s) à chiffrer…", files.len());
 
-        for entry in &files {
-            let path = entry.path();
-            let output = default_encrypt_output(path);
+        for path in &files {
+            let output = encrypted_path(path);
 
             let config = EncryptConfig {
                 password: Zeroizing::new(password.as_bytes().to_vec()),
@@ -123,11 +120,10 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             .unwrap_or_else(|| default_dir_output(&args.input));
         ensure_output_outside_dir(&args.input, &output)?;
 
-        let total_bytes: u64 = walkdir::WalkDir::new(&args.input)
-            .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
-            .filter_map(|e| e.metadata().ok().map(|m| m.len()))
+        let total_bytes: u64 = list_files(&args.input)?
+            .iter()
+            .filter_map(|f| f.metadata().ok())
+            .map(|m| m.len())
             .sum();
 
         let config = EncryptConfig {
@@ -152,9 +148,7 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             shred_dir(&args.input)?;
         }
     } else {
-        let output = args
-            .output
-            .unwrap_or_else(|| default_encrypt_output(&args.input));
+        let output = args.output.unwrap_or_else(|| encrypted_path(&args.input));
 
         let config = EncryptConfig {
             password: Zeroizing::new(password.as_bytes().to_vec()),

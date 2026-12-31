@@ -4,12 +4,11 @@ use anyhow::{Context, Result};
 use zeroize::Zeroizing;
 
 use cryptfile::pipeline::decrypt::DecryptConfig;
-use cryptfile::pipeline::output::ensure_available;
-use cryptfile::util::{fsync_tree, progress};
+use cryptfile::pipeline::output::{decrypted_path, ensure_available, is_encrypted};
+use cryptfile::util::{fsync_tree, list_files, progress};
 
 use super::args::DecryptArgs;
 use super::password::read_password_simple;
-use super::paths::default_decrypt_output;
 use super::shred::shred_single;
 
 pub fn run(args: DecryptArgs) -> Result<()> {
@@ -17,23 +16,20 @@ pub fn run(args: DecryptArgs) -> Result<()> {
 
     if args.input.is_dir() {
         // Déchiffrement de chaque .crypt dans le dossier
-        let files: Vec<_> = walkdir::WalkDir::new(&args.input)
+        let files: Vec<_> = list_files(&args.input)?
             .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
-            .filter(|e| e.path().to_string_lossy().ends_with(".crypt"))
+            .filter(|f| is_encrypted(f))
             .collect();
 
         // Tout vérifier d'abord, pour ne pas s'arrêter au milieu du dossier.
-        for entry in &files {
-            ensure_available(&default_decrypt_output(entry.path()), args.force)?;
+        for path in &files {
+            ensure_available(&decrypted_path(path), args.force)?;
         }
 
         println!("{} fichier(s) à déchiffrer…", files.len());
 
-        for entry in &files {
-            let path = entry.path();
-            let output = default_decrypt_output(path);
+        for path in &files {
+            let output = decrypted_path(path);
 
             let config = DecryptConfig {
                 password: Zeroizing::new(password.as_bytes().to_vec()),
@@ -63,9 +59,7 @@ pub fn run(args: DecryptArgs) -> Result<()> {
             args.input.display()
         );
     } else {
-        let output = args
-            .output
-            .unwrap_or_else(|| default_decrypt_output(&args.input));
+        let output = args.output.unwrap_or_else(|| decrypted_path(&args.input));
 
         let config = DecryptConfig {
             password: Zeroizing::new(password.as_bytes().to_vec()),

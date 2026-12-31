@@ -91,10 +91,12 @@ mod tests {
             (Action::Encrypt, true),
             (Action::Decrypt, true),
         ] {
-            let mut app = App::default();
-            app.file = Some(file.clone());
-            app.action = action;
-            app.shred_after = shred_after;
+            let mut app = App {
+                file: Some(file.clone()),
+                action,
+                shred_after,
+                ..Default::default()
+            };
             app.request_launch();
             assert!(app.confirming && app.worker.is_none());
 
@@ -138,9 +140,11 @@ mod tests {
     /// Ouvre la confirmation de suppression de `file` et clique sur `label`.
     fn click(file: &std::path::Path, label: &str) -> App {
         let ctx = egui::Context::default();
-        let mut app = App::default();
-        app.file = Some(file.to_path_buf());
-        app.action = Action::Shred;
+        let mut app = App {
+            file: Some(file.to_path_buf()),
+            action: Action::Shred,
+            ..Default::default()
+        };
         app.request_launch();
         // Les premières images servent à egui pour placer la fenêtre.
         for _ in 0..3 {

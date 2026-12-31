@@ -68,7 +68,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label("Mot de passe :");
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.password)
+                    egui::TextEdit::singleline(&mut *self.password)
                         .password(!self.show_password)
                         .desired_width(210.0),
                 );
@@ -82,7 +82,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label("Confirmer    :");
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.password_confirm)
+                        egui::TextEdit::singleline(&mut *self.password_confirm)
                             .password(!self.show_password)
                             .desired_width(210.0),
                     );

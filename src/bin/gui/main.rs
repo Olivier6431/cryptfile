@@ -2,6 +2,8 @@
 
 // Pas de fenêtre console sur Windows.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+// Interdit hors des tests : une donnée lue ne doit jamais faire planter.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 mod app;
 mod confirm;

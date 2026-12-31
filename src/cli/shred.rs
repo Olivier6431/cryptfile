@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use cryptfile::util::progress;
+use cryptfile::util::{list_files, progress};
 
 use super::args::ShredArgs;
 
@@ -33,13 +33,8 @@ pub fn shred_single(path: &Path) -> Result<()> {
 
 /// Supprime de façon sécurisée chaque fichier du dossier, puis le dossier lui-même.
 pub fn shred_dir(dir: &Path) -> Result<()> {
-    for entry in walkdir::WalkDir::new(dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        if entry.file_type().is_file() {
-            shred_single(entry.path())?;
-        }
+    for file in list_files(dir)? {
+        shred_single(&file)?;
     }
     std::fs::remove_dir_all(dir)
         .with_context(|| format!("Suppression du dossier : {}", dir.display()))?;

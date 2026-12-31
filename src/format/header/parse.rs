@@ -3,6 +3,7 @@
 use std::io::{Cursor, Read};
 
 use anyhow::{Context, Result};
+use subtle::ConstantTimeEq;
 
 use super::{BASE_HEADER_SIZE, CURRENT_VERSION, Flags, Header, MAGIC, MAX_COMMENT_LEN};
 use crate::format::ecc;
@@ -77,7 +78,7 @@ impl Header {
 
         // Vérification : BLAKE3 sur les bytes 0..checksum_offset
         let computed = blake3::hash(&data[..checksum_offset]);
-        if computed.as_bytes() != &stored_checksum {
+        if !bool::from(computed.as_bytes().ct_eq(&stored_checksum)) {
             anyhow::bail!("Checksum de l'en-tête invalide : fichier corrompu ou tronqué");
         }
 
@@ -120,7 +121,7 @@ impl Header {
         if raw0[..MAGIC.len()] != MAGIC {
             anyhow::bail!("Pas un fichier cryptfile : magic invalide");
         }
-        let comment_len = u32::from_le_bytes(raw0[15..19].try_into().unwrap()) as usize;
+        let comment_len = u32::from_le_bytes([raw0[15], raw0[16], raw0[17], raw0[18]]) as usize;
         if comment_len > MAX_COMMENT_LEN {
             anyhow::bail!("Commentaire trop long dans le header : {comment_len}");
         }

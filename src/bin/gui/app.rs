@@ -5,7 +5,7 @@ use std::sync::{Arc, mpsc};
 
 use eframe::egui;
 use indicatif::ProgressBar;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Default, PartialEq, Clone, Copy)]
 pub(super) enum Action {
@@ -26,8 +26,10 @@ pub(super) struct App {
     pub(super) action: Action,
 
     // Authentification
-    pub(super) password: String,
-    pub(super) password_confirm: String,
+    // Zeroizing : effacés à la fermeture. Limite connue : egui (TextEdit,
+    // presse-papiers) garde ses propres copies, hors de notre contrôle.
+    pub(super) password: Zeroizing<String>,
+    pub(super) password_confirm: Zeroizing<String>,
     pub(super) show_password: bool,
 
     // Options de chiffrement
@@ -39,7 +41,7 @@ pub(super) struct App {
     // Générateur de mot de passe
     pub(super) gen_len: usize,
     pub(super) gen_symbols: bool,
-    pub(super) generated_password: Option<String>,
+    pub(super) generated_password: Option<Zeroizing<String>>,
 
     /// Fenêtre de confirmation affichée avant une suppression.
     pub(super) confirming: bool,
@@ -54,8 +56,8 @@ impl Default for App {
         Self {
             file: None,
             action: Action::default(),
-            password: String::new(),
-            password_confirm: String::new(),
+            password: Zeroizing::default(),
+            password_confirm: Zeroizing::default(),
             show_password: false,
             compress: false,
             reed_solomon: false,
@@ -67,19 +69,6 @@ impl Default for App {
             confirming: false,
             worker: None,
             status: None,
-        }
-    }
-}
-
-impl Drop for App {
-    fn drop(&mut self) {
-        // Efface les mots de passe de la mémoire à la fermeture. Limite connue :
-        // les widgets egui (TextEdit, presse-papier) peuvent conserver leurs
-        // propres copies internes, hors de notre contrôle.
-        self.password.zeroize();
-        self.password_confirm.zeroize();
-        if let Some(ref mut pwd) = self.generated_password {
-            pwd.zeroize();
         }
     }
 }
@@ -126,9 +115,6 @@ impl App {
                 // à clear(), qui laisse les bytes dans le buffer).
                 self.password.zeroize();
                 self.password_confirm.zeroize();
-                if let Some(ref mut pwd) = self.generated_password {
-                    pwd.zeroize();
-                }
                 self.generated_password = None;
             }
         });
@@ -187,12 +173,15 @@ mod tests {
     #[test]
     fn dropping_a_file_selects_the_action_and_clears_passwords() {
         for (name, is_encrypt) in [("a.txt", true), ("a.txt.crypt", false)] {
-            let mut app = App::default();
-            app.password = "secret".into();
-            app.password_confirm = "secret".into();
-            app.generated_password = Some("secret".into());
-            app.shred_after = true;
-            app.confirming = true;
+            let secret = Zeroizing::new("secret".to_string());
+            let mut app = App {
+                password: secret.clone(),
+                password_confirm: secret.clone(),
+                generated_password: Some(secret),
+                shred_after: true,
+                confirming: true,
+                ..Default::default()
+            };
             show_frame(&mut app, Some(name));
             assert_eq!(app.action == Action::Encrypt, is_encrypt);
             assert_eq!(app.file.as_deref(), Some(Path::new(name)));
@@ -205,12 +194,14 @@ mod tests {
     #[test]
     fn every_action_is_displayed_without_losing_the_password() {
         for action in [Action::Encrypt, Action::Decrypt, Action::Shred] {
-            let mut app = App::default();
-            app.file = Some("a.txt".into());
-            app.action = action;
-            app.password = "secret".into();
+            let mut app = App {
+                file: Some("a.txt".into()),
+                action,
+                password: Zeroizing::new("secret".into()),
+                ..Default::default()
+            };
             show_frame(&mut app, None);
-            assert_eq!(app.password, "secret");
+            assert_eq!(*app.password, "secret");
         }
     }
 }

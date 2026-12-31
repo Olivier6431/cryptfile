@@ -10,6 +10,23 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use rand::RngCore;
 
+/// Vrai si `path` porte l'extension `.crypt`.
+pub fn is_encrypted(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "crypt")
+}
+
+/// `file.txt` → `file.txt.crypt`
+pub fn encrypted_path(input: &Path) -> PathBuf {
+    let mut path = input.as_os_str().to_owned();
+    path.push(".crypt");
+    path.into()
+}
+
+/// `file.txt.crypt` → `file.txt`  |  `other` → `other.dec`
+pub fn decrypted_path(input: &Path) -> PathBuf {
+    input.with_extension(if is_encrypted(input) { "" } else { "dec" })
+}
+
 /// Refuse une sortie qui désigne le même fichier que l'entrée.
 ///
 /// Le refus vaut même avec l'écrasement autorisé : la source serait perdue.
@@ -142,5 +159,23 @@ mod tests {
         fs::write(&a, b"x").unwrap();
         assert!(ensure_distinct(&a, &tmp.path().join(".").join("a")).is_err());
         assert!(ensure_distinct(&a, &tmp.path().join("b")).is_ok());
+    }
+
+    #[test]
+    fn default_paths_follow_the_extension() {
+        assert_eq!(
+            encrypted_path(Path::new("d/a.txt")),
+            Path::new("d/a.txt.crypt")
+        );
+        assert_eq!(
+            decrypted_path(Path::new("d/a.txt.crypt")),
+            Path::new("d/a.txt")
+        );
+        assert_eq!(decrypted_path(Path::new("d.x/a.crypt")), Path::new("d.x/a"));
+        assert_eq!(
+            decrypted_path(Path::new("donnees.bin")),
+            Path::new("donnees.dec")
+        );
+        assert!(!is_encrypted(Path::new("a.txt")));
     }
 }

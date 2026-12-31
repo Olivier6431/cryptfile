@@ -51,9 +51,14 @@ fn hash_ordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
 
     for path in paths {
         let path = path.as_ref();
-        let buf = read_keyfile(path)?;
-        hasher.update((buf.len() as u64).to_le_bytes());
-        hasher.update(&buf[..]);
+        let (file, size) = open_keyfile(path)?;
+        hasher.update(size.to_le_bytes());
+        let read = absorb(&mut hasher, file, path)?;
+        anyhow::ensure!(
+            read == size,
+            "Le keyfile a changé pendant sa lecture : {}",
+            path.display()
+        );
     }
 
     let digest: [u8; 32] = hasher.finalize().into();
@@ -78,8 +83,10 @@ fn hash_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
 
     for path in paths {
         let path = path.as_ref();
-        let buf = read_keyfile(path)?;
-        let hash = Secret::<32>::new(Sha3_256::digest(&buf[..]).into());
+        let (file, _) = open_keyfile(path)?;
+        let mut hasher = Sha3_256::new();
+        absorb(&mut hasher, file, path)?;
+        let hash = Secret::<32>::new(hasher.finalize().into());
 
         if let Some((_, first)) = hashes.iter().find(|(h, _)| **h == *hash) {
             anyhow::bail!(
@@ -135,24 +142,38 @@ pub fn keyfile_verification_hash(master_premix: &[u8; 32], keyfile_key: &Keyfile
 
 // ─── Helpers internes ─────────────────────────────────────────────────────────
 
-fn read_keyfile(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
-    let mut file = File::open(path)
+/// Ouvre un keyfile et retourne sa taille, non nulle.
+fn open_keyfile(path: &Path) -> Result<(File, u64)> {
+    let file = File::open(path)
         .with_context(|| format!("Impossible d'ouvrir le keyfile : {}", path.display()))?;
+    let size = file
+        .metadata()
+        .with_context(|| format!("Impossible de lire le keyfile : {}", path.display()))?
+        .len();
+    anyhow::ensure!(size > 0, "Le keyfile est vide : {}", path.display());
+    Ok((file, size))
+}
 
-    // Capacité réservée d'avance : un agrandissement laisserait une copie
-    // partielle du keyfile dans l'ancien tampon.
-    let size = file.metadata().map_or(0, |m| m.len());
-    let mut buf = Zeroizing::new(Vec::new());
-    buf.try_reserve_exact(usize::try_from(size)?.saturating_add(64))
-        .with_context(|| format!("Keyfile trop volumineux : {}", path.display()))?;
-    file.read_to_end(&mut buf)
-        .with_context(|| format!("Impossible de lire le keyfile : {}", path.display()))?;
-
-    if buf.is_empty() {
-        anyhow::bail!("Le keyfile est vide : {}", path.display());
+/// Hache `file` par morceaux et retourne le nombre d'octets lus.
+///
+/// Mémoire constante, quelle que soit la taille du keyfile.
+fn absorb(hasher: &mut Sha3_256, mut file: File, path: &Path) -> Result<u64> {
+    let mut buf = Zeroizing::new(vec![0u8; 64 * 1024]);
+    let mut total = 0;
+    loop {
+        let n = match file.read(&mut buf) {
+            Ok(0) => return Ok(total),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                return Err(e).with_context(|| {
+                    format!("Impossible de lire le keyfile : {}", path.display())
+                });
+            }
+        };
+        hasher.update(&buf[..n]);
+        total += n as u64;
     }
-
-    Ok(buf)
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────

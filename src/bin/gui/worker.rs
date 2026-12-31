@@ -11,7 +11,8 @@ use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::decrypt::DecryptConfig;
 use cryptfile::pipeline::encrypt::EncryptConfig;
-use cryptfile::util::{fsync_tree, secure_delete};
+use cryptfile::pipeline::output::{decrypted_path, encrypted_path, is_encrypted};
+use cryptfile::util::{fsync_tree, list_files, secure_delete};
 
 use crate::app::{Action, App, Worker};
 
@@ -22,34 +23,15 @@ impl App {
             None => return,
         };
         // La copie du thread de travail est zéroïsée à la fin de l'opération.
-        let password = Zeroizing::new(self.password.clone());
+        let password = self.password.clone();
         let action = self.action;
         let compress = self.compress;
         let reed_solomon = self.reed_solomon;
         let paranoid = self.paranoid;
         let shred_after = self.shred_after;
 
-        // Longueur de la barre = nb de fichiers si dossier, sinon taille en octets
-        let pb_len = if path.is_dir() {
-            walkdir::WalkDir::new(&path)
-                .into_iter()
-                .filter_map(|e| e.ok())
-                .filter(|e| e.file_type().is_file())
-                .filter(|e| {
-                    let s = e.path().to_string_lossy().into_owned();
-                    match action {
-                        Action::Encrypt => !s.ends_with(".crypt"),
-                        Action::Decrypt => s.ends_with(".crypt"),
-                        Action::Shred => true,
-                    }
-                })
-                .count() as u64
-        } else {
-            std::fs::metadata(&path).map(|m| m.len()).unwrap_or(1)
-        };
-
         let pb = Arc::new(ProgressBar::hidden());
-        pb.set_length(pb_len.max(1));
+        pb.set_length(1);
         let pb2 = Arc::clone(&pb);
 
         let (tx, rx) = mpsc::channel();
@@ -73,6 +55,11 @@ impl App {
         self.worker = Some(Worker { pb, rx });
         self.status = None;
     }
+}
+
+/// Taille de `path`, pour la barre de progression.
+fn file_size(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(1, |m| m.len().max(1))
 }
 
 fn do_encrypt(
@@ -108,15 +95,14 @@ fn do_encrypt(
 
     if path.is_dir() {
         // Chiffrement fichier par fichier dans le dossier
-        let files: Vec<_> = walkdir::WalkDir::new(path)
+        let files: Vec<_> = list_files(path)?
             .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
-            .filter(|e| !e.path().to_string_lossy().ends_with(".crypt"))
+            .filter(|f| !is_encrypted(f))
             .collect();
+        pb.set_length(files.len().max(1) as u64);
 
-        for entry in &files {
-            encrypt_file(entry.path(), &config, shred_after, &ProgressBar::hidden())?;
+        for file in &files {
+            encrypt_file(file, &config, shred_after, &ProgressBar::hidden())?;
             pb.inc(1);
         }
 
@@ -126,6 +112,7 @@ fn do_encrypt(
             path.file_name().unwrap_or_default().to_string_lossy()
         ))
     } else {
+        pb.set_length(file_size(path));
         let output = encrypt_file(path, &config, shred_after, pb)?;
         Ok(format!(
             "✓  Chiffré → {}",
@@ -142,9 +129,7 @@ fn encrypt_file(
     shred_after: bool,
     pb: &ProgressBar,
 ) -> anyhow::Result<PathBuf> {
-    let mut output = path.as_os_str().to_owned();
-    output.push(".crypt");
-    let output = PathBuf::from(output);
+    let output = encrypted_path(path);
     cryptfile::pipeline::encrypt(path, &output, config, Some(pb))?;
     if shred_after {
         cryptfile::pipeline::verify_encrypted(path, &output, config)?;
@@ -155,15 +140,11 @@ fn encrypt_file(
 
 fn do_shred(path: &Path, pb: &ProgressBar) -> anyhow::Result<String> {
     if path.is_dir() {
-        let files: Vec<_> = walkdir::WalkDir::new(path)
-            .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
-            .collect();
+        let files = list_files(path)?;
+        pb.set_length(files.len().max(1) as u64);
 
         let total = files.len();
-        for entry in &files {
-            let fp = entry.path();
+        for fp in &files {
             secure_delete(fp)?;
             pb.inc(1);
         }
@@ -174,6 +155,7 @@ fn do_shred(path: &Path, pb: &ProgressBar) -> anyhow::Result<String> {
             path.file_name().unwrap_or_default().to_string_lossy()
         ))
     } else {
+        pb.set_length(file_size(path));
         cryptfile::util::secure_delete_with_progress(path, Some(pb))?;
 
         Ok(format!(
@@ -191,18 +173,15 @@ fn do_decrypt(
 ) -> anyhow::Result<String> {
     if path.is_dir() {
         // Déchiffrement de chaque .crypt dans le dossier
-        let files: Vec<_> = walkdir::WalkDir::new(path)
+        let files: Vec<_> = list_files(path)?
             .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
-            .filter(|e| e.path().to_string_lossy().ends_with(".crypt"))
+            .filter(|f| is_encrypted(f))
             .collect();
+        pb.set_length(files.len().max(1) as u64);
 
         let total = files.len();
-        for entry in &files {
-            let fp = entry.path();
-            let name = fp.as_os_str().to_string_lossy();
-            let output = PathBuf::from(name.strip_suffix(".crypt").unwrap().to_string());
+        for fp in &files {
+            let output = decrypted_path(fp);
 
             let config = DecryptConfig {
                 password: Zeroizing::new(password.as_bytes().to_vec()),
@@ -223,12 +202,8 @@ fn do_decrypt(
             path.file_name().unwrap_or_default().to_string_lossy()
         ))
     } else {
-        let name = path.as_os_str().to_string_lossy();
-        let output = if let Some(s) = name.strip_suffix(".crypt") {
-            PathBuf::from(s.to_string())
-        } else {
-            path.with_extension("dec")
-        };
+        pb.set_length(file_size(path));
+        let output = decrypted_path(path);
 
         let config = DecryptConfig {
             password: Zeroizing::new(password.as_bytes().to_vec()),
