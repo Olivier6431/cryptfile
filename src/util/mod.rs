@@ -1,6 +1,10 @@
+mod cancel;
 pub mod secure_delete;
 
-pub use secure_delete::{OVERWRITE_PASSES, secure_delete, secure_delete_with_progress};
+pub use cancel::{Cancel, Cancelled, Leftover, is_cancelled};
+pub use secure_delete::{
+    OVERWRITE_PASSES, remove_empty_tree, secure_delete, secure_delete_with_progress,
+};
 
 use std::path::{Path, PathBuf};
 

@@ -56,6 +56,8 @@ quel point le contenu se compresse.
   fichier. Il est revérifié pendant le déchiffrement.
 - Une sortie existante n'est jamais remplacée sans demande explicite.
 - Avec la suppression de l'original, il est gardé si le fichier chiffré ne la restitue pas.
+- Une annulation suit le même chemin qu'une erreur : la sortie incomplète est
+  supprimée et l'original gardé. Une suppression commencée va jusqu'au bout.
 - Un élément illisible dans un dossier provoque une erreur : il n'est pas ignoré.
 
 ## Risques connus et acceptés

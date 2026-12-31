@@ -27,6 +27,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::crypto::{kdf, keyfile};
 use crate::format::header::{Flags, Header};
 use crate::pipeline::output;
+use crate::util::Cancel;
 
 use chunks::{PlainReader, Progress, authenticate_chunks};
 use input::Input;
@@ -45,6 +46,8 @@ pub struct DecryptConfig {
     pub keyfile_ordered: bool,
     /// Remplace une sortie existante au lieu de la refuser.
     pub overwrite: bool,
+    /// Permet d'arrêter l'opération.
+    pub cancel: Cancel,
 }
 
 // ─── Point d'entrée public ────────────────────────────────────────────────────
@@ -84,6 +87,7 @@ pub fn decrypt(
     let first = Progress {
         bar: progress,
         start: 0,
+        cancel: Some(&config.cancel),
     };
     authenticate_chunks(&mut input, chunks_len, &header, &subkeys, first)
         .context("Vérification échouée")?;
@@ -95,6 +99,7 @@ pub fn decrypt(
     let second = Progress {
         bar: progress,
         start: chunks_len / 2,
+        cancel: Some(&config.cancel),
     };
     let plain = PlainReader::new(&mut input, chunks_len, &header, &subkeys, second)?;
     if is_archive {

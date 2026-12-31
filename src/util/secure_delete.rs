@@ -41,7 +41,7 @@
 //! Source : Wright et al., "Overwriting Hard Drive Data: The Great Wiping Controversy", 2008.
 
 use std::fs::{self, OpenOptions};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -77,6 +77,9 @@ pub fn secure_delete_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Res
         );
     }
 
+    if meta.permissions().readonly() {
+        allow_writing(path, meta.permissions())?;
+    }
     let file_size = meta.len();
 
     if file_size > 0 {
@@ -99,7 +102,54 @@ pub fn secure_delete_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Res
     Ok(())
 }
 
+/// Supprime `dir` et ses sous-dossiers, une fois leurs fichiers supprimés.
+///
+/// Un lien est retiré sans toucher à ce qu'il désigne. Échoue s'il reste un
+/// fichier : rien d'autre que des dossiers vides et des liens n'est supprimé.
+pub fn remove_empty_tree(dir: &Path) -> Result<()> {
+    for entry in walkdir::WalkDir::new(dir).contents_first(true) {
+        let entry = entry.with_context(|| format!("Parcours de : {}", dir.display()))?;
+        let path = entry.path();
+        let removed = if entry.file_type().is_symlink() {
+            // Sous Windows, un lien vers un dossier se retire comme un dossier.
+            fs::remove_file(path).or_else(|_| fs::remove_dir(path))
+        } else if entry.file_type().is_dir() {
+            fs::remove_dir(path).or_else(|e| remove_read_only_dir(path, e))
+        } else {
+            Ok(()) // Fichier apparu entre-temps : son dossier sera refusé.
+        };
+        removed.with_context(|| format!("Dossier non supprimé : {}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn remove_read_only_dir(path: &Path, error: io::Error) -> io::Result<()> {
+    let permissions = fs::metadata(path)?.permissions();
+    if !permissions.readonly() || allow_writing(path, permissions).is_err() {
+        return Err(error);
+    }
+    fs::remove_dir(path)
+}
+
 // ─── Implémentation ───────────────────────────────────────────────────────────
+
+/// Retire la lecture seule : elle empêche l'écrasement et, sous Windows, la
+/// suppression.
+fn allow_writing(path: &Path, mut permissions: fs::Permissions) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Le propriétaire seulement, pas tous les utilisateurs.
+        permissions.set_mode(permissions.mode() | 0o200);
+    }
+    // Clippy craint un fichier ouvert à tous : cela ne concerne que Unix, traité
+    // au-dessus.
+    #[cfg(not(unix))]
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(path, permissions)
+        .with_context(|| format!("Fichier en lecture seule : {}", path.display()))
+}
 
 fn overwrite_random(path: &Path, file_size: u64, pb: Option<&ProgressBar>) -> Result<()> {
     let mut file = OpenOptions::new()

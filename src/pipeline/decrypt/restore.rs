@@ -11,6 +11,7 @@ use flate2::read::GzDecoder;
 
 use crate::pipeline::archive;
 use crate::pipeline::output::PendingOutput;
+use crate::util::Leftover;
 
 /// Écrit `plain` dans le fichier `output`, sous un nom temporaire jusqu'à la fin.
 pub(super) fn restore_file(
@@ -57,7 +58,7 @@ pub(super) fn restore_dir(mut plain: impl Read, compressed: bool, output: &Path)
     let Err(error) = extracted.and_then(|()| read_to_end(&mut plain)) else {
         return Ok(());
     };
-    let incomplete = || format!("Extraction incomplète dans : {}", output.display());
+    let incomplete = || Leftover(format!("Extraction incomplète dans : {}", output.display()));
     if created {
         // `remove_dir_all` ne suit pas les liens symboliques.
         return match fs::remove_dir_all(output) {

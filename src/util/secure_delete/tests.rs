@@ -41,6 +41,19 @@ fn secure_delete_large_file() {
     assert!(!f.exists());
 }
 
+#[test]
+fn read_only_files_are_removed_too() {
+    let tmp = TempDir::new().unwrap();
+    for content in [&b"protected"[..], b""] {
+        let f = make_file(&tmp, "lecture-seule.json", content);
+        let mut permissions = fs::metadata(&f).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&f, permissions).unwrap();
+        secure_delete(&f).unwrap();
+        assert!(!f.exists());
+    }
+}
+
 // ── Vérification de l'écrasement ──────────────────────────────────────────
 
 #[test]
@@ -103,4 +116,65 @@ fn secure_delete_with_progress_removes_file() {
     secure_delete_with_progress(&f, Some(&pb)).unwrap();
     assert!(!f.exists());
     assert_eq!(pb.position(), 2048);
+}
+
+// ── Dossiers vides ────────────────────────────────────────────────────────
+
+#[test]
+fn empty_tree_is_removed_even_read_only() {
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path().join("d");
+    fs::create_dir_all(dir.join("sous").join("vide")).unwrap();
+    let mut permissions = fs::metadata(dir.join("sous")).unwrap().permissions();
+    // Sous Unix, un dossier protégé interdit de modifier son contenu.
+    permissions.set_readonly(cfg!(windows));
+    fs::set_permissions(dir.join("sous"), permissions).unwrap();
+    remove_empty_tree(&dir).unwrap();
+    assert!(!dir.exists());
+}
+
+#[test]
+fn remaining_file_is_never_removed_with_the_folders() {
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path().join("d");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("nouveau"), b"important").unwrap();
+    assert!(remove_empty_tree(&dir).is_err());
+    assert_eq!(fs::read(dir.join("nouveau")).unwrap(), b"important");
+}
+
+#[cfg(unix)]
+#[test]
+fn link_is_removed_without_touching_its_target() {
+    let tmp = TempDir::new().unwrap();
+    let (dir, target) = (tmp.path().join("d"), tmp.path().join("cible"));
+    fs::create_dir(&dir).unwrap();
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("a"), b"important").unwrap();
+    std::os::unix::fs::symlink(&target, dir.join("lien")).unwrap();
+    remove_empty_tree(&dir).unwrap();
+    assert!(!dir.exists());
+    assert_eq!(fs::read(target.join("a")).unwrap(), b"important");
+}
+
+/// Une jonction ne demande pas de droits particuliers, contrairement à un lien.
+#[cfg(windows)]
+#[test]
+fn junction_is_removed_without_touching_its_target() {
+    let tmp = TempDir::new().unwrap();
+    let (dir, target) = (tmp.path().join("d"), tmp.path().join("cible"));
+    fs::create_dir(&dir).unwrap();
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("a"), b"important").unwrap();
+    let created = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .args([dir.join("lien"), target.clone()])
+        .output()
+        .unwrap();
+    assert!(created.status.success());
+
+    assert!(crate::util::list_files(&dir).unwrap().is_empty());
+    remove_empty_tree(&dir).unwrap();
+    assert!(!dir.exists());
+    assert_eq!(fs::read(target.join("a")).unwrap(), b"important");
 }

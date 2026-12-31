@@ -17,6 +17,7 @@ use flate2::read::GzDecoder;
 use super::decrypt::{self, DecryptConfig, chunks::decrypt_chunks, input::Input};
 use super::encrypt::EncryptConfig;
 use crate::format::header::Flags;
+use crate::util::Cancel;
 
 /// Vérifie que `encrypted` restitue exactement `source` (fichier ou dossier).
 ///
@@ -51,11 +52,13 @@ pub fn ensure_keyfiles_outside(source: &Path, keyfiles: &[PathBuf]) -> Result<()
 
 fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> {
     ensure_keyfiles_outside(source, &config.keyfiles)?;
+    let cancel = &config.cancel;
     let config = DecryptConfig {
         password: config.password.clone(),
         keyfiles: config.keyfiles.clone(),
         keyfile_ordered: config.keyfile_ordered,
         overwrite: false,
+        cancel: cancel.clone(),
     };
 
     let mut reader = Input::open(encrypted, &config)?;
@@ -68,16 +71,23 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
         let mut found = blake3::Hasher::new();
         if compressed {
             let mut gz = flate2::write::GzDecoder::new(&mut found);
-            decrypt_chunks(&mut reader, &mut gz, chunks_len, &header, &subkeys)?;
+            decrypt_chunks(&mut reader, &mut gz, chunks_len, &header, &subkeys, cancel)?;
             gz.finish().context("Décompression gzip échouée")?;
         } else {
-            decrypt_chunks(&mut reader, &mut found, chunks_len, &header, &subkeys)?;
+            decrypt_chunks(
+                &mut reader,
+                &mut found,
+                chunks_len,
+                &header,
+                &subkeys,
+                cancel,
+            )?;
         }
         let mut expected = blake3::Hasher::new();
         let file =
             File::open(source).with_context(|| format!("Ouverture de : {}", source.display()))?;
         expected
-            .update_reader(file)
+            .update_reader(cancel.reader(file))
             .context("Relecture de la source")?;
         // L'égalité de `blake3::Hash` est à temps constant.
         anyhow::ensure!(
@@ -90,13 +100,21 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
     // Dossier : le tar déchiffré passe par un pipe, sans toucher le disque.
     let (mut pipe_reader, pipe_writer) = std::io::pipe().context("Création du pipe tar")?;
     std::thread::scope(|scope| {
-        let decryption =
-            scope.spawn(|| decrypt_chunks(&mut reader, pipe_writer, chunks_len, &header, &subkeys));
+        let decryption = scope.spawn(|| {
+            decrypt_chunks(
+                &mut reader,
+                pipe_writer,
+                chunks_len,
+                &header,
+                &subkeys,
+                cancel,
+            )
+        });
         let buffered = BufReader::new(&mut pipe_reader);
         let comparison = if compressed {
-            compare_archive(GzDecoder::new(buffered), source)
+            compare_archive(GzDecoder::new(buffered), source, cancel)
         } else {
-            compare_archive(buffered, source)
+            compare_archive(buffered, source, cancel)
         };
         // Vider le pipe, même après une différence : le déchiffrement va ainsi
         // jusqu'au MAC global, et son erreur éventuelle est la vraie cause.
@@ -110,7 +128,7 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
 }
 
 /// Compare une archive tar au dossier `dir`, dans les deux sens.
-fn compare_archive(reader: impl Read, dir: &Path) -> Result<()> {
+fn compare_archive(reader: impl Read, dir: &Path, cancel: &Cancel) -> Result<()> {
     let mut archived = HashSet::new();
     let mut archive = tar::Archive::new(reader);
     for entry in archive.entries().context("Lecture de l'archive")? {
@@ -127,7 +145,7 @@ fn compare_archive(reader: impl Read, dir: &Path) -> Result<()> {
         } else {
             let file =
                 File::open(&path).with_context(|| format!("Ouverture de : {}", path.display()))?;
-            same_content(entry, BufReader::new(file))?
+            same_content(entry, cancel.reader(file))?
         };
         anyhow::ensure!(same, "Diffère de l'archive : {}", path.display());
         archived.insert(relative);

@@ -11,6 +11,7 @@ use crate::crypto::{cipher, kdf};
 use crate::format::ecc;
 use crate::format::header::{Flags, Header};
 use crate::pipeline::encrypt::{CHUNK_SIZE, CT_LEN_RS_BYTES};
+use crate::util::Cancel;
 
 /// Un bloc légitime ne dépasse jamais CHUNK_SIZE plus deux tags AEAD (cascade
 /// paranoïaque). Évite une allocation géante sur un fichier forgé.
@@ -26,7 +27,7 @@ pub(super) fn authenticate_chunks(
 ) -> Result<()> {
     let mut chunks = ChunkReader::new(reader, chunks_len, header, subkeys)?;
     while chunks.next_chunk()?.is_some() {
-        progress.show(chunks.consumed);
+        progress.advance(chunks.consumed)?;
     }
     chunks.report_repairs();
     Ok(())
@@ -39,8 +40,13 @@ pub(in crate::pipeline) fn decrypt_chunks(
     chunks_len: u64,
     header: &Header,
     subkeys: &kdf::SubKeys,
+    cancel: &Cancel,
 ) -> Result<()> {
-    let mut plain = PlainReader::new(reader, chunks_len, header, subkeys, Progress::default())?;
+    let progress = Progress {
+        cancel: Some(cancel),
+        ..Default::default()
+    };
+    let mut plain = PlainReader::new(reader, chunks_len, header, subkeys, progress)?;
     std::io::copy(&mut plain, &mut output)?;
     output.flush()?;
     Ok(())
@@ -54,13 +60,19 @@ pub(super) struct Progress<'a> {
     pub(super) bar: Option<&'a ProgressBar>,
     /// Position au début de cette lecture.
     pub(super) start: u64,
+    pub(super) cancel: Option<&'a Cancel>,
 }
 
 impl Progress<'_> {
-    fn show(&self, consumed: u64) {
+    /// Appelé après chaque bloc. Échoue si l'opération est annulée.
+    fn advance(&self, consumed: u64) -> Result<()> {
         if let Some(bar) = self.bar {
             bar.set_position(self.start + consumed / 2);
         }
+        if let Some(cancel) = self.cancel {
+            cancel.check()?;
+        }
+        Ok(())
     }
 }
 
@@ -252,7 +264,7 @@ impl<'a, R: Read> PlainReader<'a, R> {
         // Nonces en lockstep avec le chiffrement.
         cipher::increment_nonce(&mut self.xchacha_nonce);
         cipher::increment_nonce(&mut self.aes_nonce);
-        self.progress.show(self.chunks.consumed);
+        self.progress.advance(self.chunks.consumed)?;
         Ok(Some(plaintext))
     }
 }

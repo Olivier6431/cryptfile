@@ -233,6 +233,8 @@ fn encrypt_to_temp<R: Read>(
     let (pending, file) = PendingOutput::create(output)?;
     write_output(reader, file, envelope, config, &header, &subkeys, progress)?;
     crate::util::fsync_path(pending.path()).context("fsync du fichier de sortie")?;
+    // flate2 ignore l'erreur d'une lecture faite après la fin du flux.
+    config.cancel.check()?;
     Ok(pending)
 }
 

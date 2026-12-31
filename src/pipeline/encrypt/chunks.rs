@@ -22,7 +22,7 @@ pub(super) fn encrypt_source<R: Read, W: Write>(
     subkeys: &kdf::SubKeys,
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
-    let progress_reader = ProgressReader::new(&mut *reader, progress.cloned());
+    let progress_reader = ProgressReader::new(config.cancel.reader(reader), progress.cloned());
 
     if config.flags.contains(Flags::COMPRESSED) {
         let mut compressed = flate2::read::GzEncoder::new(progress_reader, GZIP_LEVEL);

@@ -6,6 +6,7 @@ use zeroize::Zeroizing;
 
 use crate::crypto::kdf::KdfParams;
 use crate::format::header::Flags;
+use crate::util::Cancel;
 
 /// Paramètres d'un chiffrement.
 #[derive(Clone)]
@@ -27,6 +28,8 @@ pub struct EncryptConfig {
     pub deniable: bool,
     /// Remplace une sortie existante au lieu de la refuser.
     pub overwrite: bool,
+    /// Permet d'arrêter l'opération.
+    pub cancel: Cancel,
 }
 
 impl Default for EncryptConfig {
@@ -40,6 +43,7 @@ impl Default for EncryptConfig {
             comment: String::new(),
             deniable: false,
             overwrite: false,
+            cancel: Cancel::default(),
         }
     }
 }

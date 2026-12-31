@@ -211,7 +211,7 @@ src/
 ├── crypto/       chiffrement, clés, keyfiles, enveloppe déniable
 ├── format/       en-tête et Reed-Solomon
 ├── pipeline/     chiffrement, déchiffrement, archivage, vérification, sorties
-└── util/         suppression et synchronisation de fichiers
+└── util/         suppression, synchronisation et annulation
 ```
 
 `tests/fixtures/` contient des fichiers créés par d'anciennes versions, pour

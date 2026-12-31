@@ -1,3 +1,4 @@
+mod cancel;
 mod corruption;
 mod protection;
 mod restore;
