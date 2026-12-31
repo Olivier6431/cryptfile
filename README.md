@@ -133,6 +133,9 @@ Les algorithmes, leurs réglages et le format de fichier sont décrits dans
 [technologie.md](technologie.md), et les attaques prises en compte dans
 [modele-de-menace.md](modele-de-menace.md).
 
+Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
+[SECURITY.md](SECURITY.md).
+
 ### Ce que cryptfile protège
 
 - Le **contenu** des fichiers si quelqu'un obtient le fichier chiffré.
