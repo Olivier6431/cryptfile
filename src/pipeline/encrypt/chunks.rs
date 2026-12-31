@@ -4,6 +4,7 @@ use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
 use indicatif::ProgressBar;
+use zeroize::Zeroizing;
 
 use super::{CHUNK_SIZE, EncryptConfig};
 use crate::crypto::{cipher, kdf};
@@ -53,7 +54,8 @@ fn encrypt_inner(
     // MAC global : couvre l'en-tête brut puis `[ct_len || ciphertext]` (pré-RS)
     // pour chaque chunk. Sans lui, un attaquant pourrait altérer flags,
     // commentaire ou params KDF en recalculant le checksum (non clé) du header.
-    let mut mac_hasher = blake3::Hasher::new_keyed(&subkeys.mac_key);
+    // Zeroizing : le hasher contient la clé MAC.
+    let mut mac_hasher = Zeroizing::new(blake3::Hasher::new_keyed(&subkeys.mac_key));
     mac_hasher.update(&header_bytes);
 
     let mut buf = vec![0u8; CHUNK_SIZE];

@@ -20,9 +20,9 @@ use sha3::{Digest, Sha3_256};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
-use crate::crypto::secret::Secret;
+use crate::crypto::secret::{Secret, with_clean_stack};
 
 /// Clé dérivée des keyfiles (32 bytes), en mémoire verrouillée et zéroïsée.
 pub struct KeyfileKey(pub Secret<32>);
@@ -43,14 +43,17 @@ impl KeyfileKey {
 /// (ex. `("ab", "c")` vs `("a", "bc")`) donnent des clés différentes.
 /// Changer l'ordre des fichiers donne aussi un hash différent.
 pub fn hash_keyfiles_ordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
+    with_clean_stack(|| hash_ordered(paths))
+}
+
+fn hash_ordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
     let mut hasher = Sha3_256::new();
 
     for path in paths {
         let path = path.as_ref();
-        let mut buf = read_keyfile(path)?;
+        let buf = read_keyfile(path)?;
         hasher.update((buf.len() as u64).to_le_bytes());
-        hasher.update(&buf);
-        buf.zeroize();
+        hasher.update(&buf[..]);
     }
 
     let digest: [u8; 32] = hasher.finalize().into();
@@ -67,15 +70,18 @@ pub fn hash_keyfiles_ordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
 /// sont néanmoins rejetés : un doublon n'ajoute aucune entropie et signale
 /// une erreur d'utilisation.
 pub fn hash_keyfiles_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
-    let mut hashes: Vec<([u8; 32], std::path::PathBuf)> = Vec::new();
+    with_clean_stack(|| hash_unordered(paths))
+}
+
+fn hash_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
+    let mut hashes: Vec<(Secret<32>, std::path::PathBuf)> = Vec::new();
 
     for path in paths {
         let path = path.as_ref();
-        let mut buf = read_keyfile(path)?;
-        let hash: [u8; 32] = Sha3_256::digest(&buf).into();
-        buf.zeroize();
+        let buf = read_keyfile(path)?;
+        let hash = Secret::<32>::new(Sha3_256::digest(&buf[..]).into());
 
-        if let Some((_, first)) = hashes.iter().find(|(h, _)| *h == hash) {
+        if let Some((_, first)) = hashes.iter().find(|(h, _)| **h == *hash) {
             anyhow::bail!(
                 "Keyfiles au contenu identique : {} et {} — retirez le doublon.",
                 first.display(),
@@ -87,11 +93,11 @@ pub fn hash_keyfiles_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey>
 
     // Tri sur le hash : rend la combinaison indépendante de l'ordre fourni,
     // avec un encodage injectif (hashes de taille fixe concaténés).
-    hashes.sort_unstable_by_key(|(hash, _)| *hash);
+    hashes.sort_unstable_by_key(|(hash, _)| **hash);
 
     let mut hasher = Sha3_256::new();
     for (hash, _) in &hashes {
-        hasher.update(hash);
+        hasher.update(&hash[..]);
     }
     let digest: [u8; 32] = hasher.finalize().into();
     Ok(KeyfileKey(Secret::new(digest)))
@@ -118,20 +124,27 @@ pub fn mix_into_master(master: &mut [u8; 32], keyfile_key: &KeyfileKey) {
 /// le hash stocké en clair serait un oracle hors-ligne permettant de tester
 /// des keyfiles devinables instantanément.
 pub fn keyfile_verification_hash(master_premix: &[u8; 32], keyfile_key: &KeyfileKey) -> [u8; 32] {
-    let verify_key = blake3::keyed_hash(
-        blake3::hash(b"cryptfile-v2-keyfile-verify").as_bytes(),
-        master_premix,
-    );
-    *blake3::keyed_hash(verify_key.as_bytes(), &keyfile_key.0[..]).as_bytes()
+    with_clean_stack(|| {
+        let verify_key = blake3::keyed_hash(
+            blake3::hash(b"cryptfile-v2-keyfile-verify").as_bytes(),
+            master_premix,
+        );
+        *blake3::keyed_hash(verify_key.as_bytes(), &keyfile_key.0[..]).as_bytes()
+    })
 }
 
 // ─── Helpers internes ─────────────────────────────────────────────────────────
 
-fn read_keyfile(path: &Path) -> Result<Vec<u8>> {
+fn read_keyfile(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
     let mut file = File::open(path)
         .with_context(|| format!("Impossible d'ouvrir le keyfile : {}", path.display()))?;
 
-    let mut buf = Vec::new();
+    // Capacité réservée d'avance : un agrandissement laisserait une copie
+    // partielle du keyfile dans l'ancien tampon.
+    let size = file.metadata().map_or(0, |m| m.len());
+    let mut buf = Zeroizing::new(Vec::new());
+    buf.try_reserve_exact(usize::try_from(size)?.saturating_add(64))
+        .with_context(|| format!("Keyfile trop volumineux : {}", path.display()))?;
     file.read_to_end(&mut buf)
         .with_context(|| format!("Impossible de lire le keyfile : {}", path.display()))?;
 

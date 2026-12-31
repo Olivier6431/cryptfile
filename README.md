@@ -210,6 +210,8 @@ Les algorithmes, leurs réglages et le format de fichier sont décrits dans
   `.cryptfile-….tmp` à côté de la sortie. Pour les dossiers et les fichiers
   compressés, il est ensuite supprimé sans être écrasé. Il peut aussi rester après
   un arrêt brutal du programme : supprimez-le alors vous-même.
+- **Veille prolongée** : elle copie la mémoire sur le disque, clés comprises.
+  Évitez-la pendant une opération, ou activez le chiffrement du disque.
 
 ## Développement
 

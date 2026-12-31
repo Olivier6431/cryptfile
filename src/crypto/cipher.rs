@@ -6,12 +6,14 @@
 //! Chaque chunk inclut son index dans l'AAD pour prévenir les attaques
 //! par réordonnancement (reordering attacks).
 
-use aes_gcm::{Aes256Gcm, Nonce as AesNonce};
+use aes_gcm::Aes256Gcm;
 use anyhow::Result;
 use chacha20poly1305::{
-    XChaCha20Poly1305, XNonce,
+    XChaCha20Poly1305,
     aead::{Aead, KeyInit, Payload},
 };
+
+use crate::crypto::secret::with_clean_stack;
 
 /// Taille d'un chunk en clair lors du chiffrement en streaming.
 pub const CHUNK_SIZE: usize = 1024 * 1024; // 1 MiB
@@ -38,20 +40,18 @@ pub fn xchacha_encrypt(
     chunk_index: u64,
     plaintext: &[u8],
 ) -> Result<Vec<u8>> {
-    let cipher = XChaCha20Poly1305::new_from_slice(key)
-        .map_err(|_| anyhow::anyhow!("Longueur de clé XChaCha20 invalide"))?;
-    let nonce = XNonce::from_slice(nonce);
     let aad = chunk_aad(chunk_index);
 
-    cipher
-        .encrypt(
-            nonce,
+    with_clean_stack(|| {
+        XChaCha20Poly1305::new(key.into()).encrypt(
+            nonce.into(),
             Payload {
                 msg: plaintext,
                 aad: &aad,
             },
         )
-        .map_err(|_| anyhow::anyhow!("Chiffrement XChaCha20-Poly1305 échoué"))
+    })
+    .map_err(|_| anyhow::anyhow!("Chiffrement XChaCha20-Poly1305 échoué"))
 }
 
 /// Déchiffre un chunk XChaCha20-Poly1305.
@@ -64,22 +64,20 @@ pub fn xchacha_decrypt(
     chunk_index: u64,
     ciphertext: &[u8],
 ) -> Result<Vec<u8>> {
-    let cipher = XChaCha20Poly1305::new_from_slice(key)
-        .map_err(|_| anyhow::anyhow!("Longueur de clé XChaCha20 invalide"))?;
-    let nonce = XNonce::from_slice(nonce);
     let aad = chunk_aad(chunk_index);
 
-    cipher
-        .decrypt(
-            nonce,
+    with_clean_stack(|| {
+        XChaCha20Poly1305::new(key.into()).decrypt(
+            nonce.into(),
             Payload {
                 msg: ciphertext,
                 aad: &aad,
             },
         )
-        .map_err(|_| {
-            anyhow::anyhow!("Déchiffrement échoué : mot de passe incorrect ou données corrompues")
-        })
+    })
+    .map_err(|_| {
+        anyhow::anyhow!("Déchiffrement échoué : mot de passe incorrect ou données corrompues")
+    })
 }
 
 // ─── AES-256-GCM (mode paranoïaque) ──────────────────────────────────────────
@@ -91,20 +89,18 @@ pub fn aes_gcm_encrypt(
     chunk_index: u64,
     plaintext: &[u8],
 ) -> Result<Vec<u8>> {
-    let cipher = Aes256Gcm::new_from_slice(key)
-        .map_err(|_| anyhow::anyhow!("Longueur de clé AES-256-GCM invalide"))?;
-    let nonce = AesNonce::from_slice(nonce);
     let aad = chunk_aad(chunk_index);
 
-    cipher
-        .encrypt(
-            nonce,
+    with_clean_stack(|| {
+        Aes256Gcm::new(key.into()).encrypt(
+            nonce.into(),
             Payload {
                 msg: plaintext,
                 aad: &aad,
             },
         )
-        .map_err(|_| anyhow::anyhow!("Chiffrement AES-256-GCM échoué"))
+    })
+    .map_err(|_| anyhow::anyhow!("Chiffrement AES-256-GCM échoué"))
 }
 
 /// Déchiffre un chunk AES-256-GCM.
@@ -114,20 +110,18 @@ pub fn aes_gcm_decrypt(
     chunk_index: u64,
     ciphertext: &[u8],
 ) -> Result<Vec<u8>> {
-    let cipher = Aes256Gcm::new_from_slice(key)
-        .map_err(|_| anyhow::anyhow!("Longueur de clé AES-256-GCM invalide"))?;
-    let nonce = AesNonce::from_slice(nonce);
     let aad = chunk_aad(chunk_index);
 
-    cipher
-        .decrypt(
-            nonce,
+    with_clean_stack(|| {
+        Aes256Gcm::new(key.into()).decrypt(
+            nonce.into(),
             Payload {
                 msg: ciphertext,
                 aad: &aad,
             },
         )
-        .map_err(|_| anyhow::anyhow!("Déchiffrement AES-256-GCM échoué"))
+    })
+    .map_err(|_| anyhow::anyhow!("Déchiffrement AES-256-GCM échoué"))
 }
 
 // ─── Cascade paranoïaque ──────────────────────────────────────────────────────

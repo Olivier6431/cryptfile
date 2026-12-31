@@ -4,6 +4,7 @@ use std::io::{BufWriter, Read, Write};
 
 use anyhow::{Context, Result};
 use indicatif::ProgressBar;
+use zeroize::Zeroizing;
 
 use super::constant_eq;
 use crate::crypto::{cipher, kdf};
@@ -24,7 +25,8 @@ pub(in crate::pipeline) fn decrypt_chunks<R: Read>(
     // Couvre l'en-tête complet (la re-sérialisation est canonique, donc
     // identique aux bytes du disque déjà validés par le checksum), puis
     // chaque `[ct_len || encoded_chunk]`.
-    let mut mac_hasher = blake3::Hasher::new_keyed(&subkeys.mac_key);
+    // Zeroizing : le hasher contient la clé MAC.
+    let mut mac_hasher = Zeroizing::new(blake3::Hasher::new_keyed(&subkeys.mac_key));
     mac_hasher.update(&header.to_bytes()?);
 
     let mut xchacha_nonce = header.xchacha_nonce;

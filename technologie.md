@@ -84,8 +84,22 @@ mais elle est essayée automatiquement au déchiffrement.
 | `region` | Tente d'empêcher l'écriture des clés dans le fichier d'échange |
 | `subtle` | Compare les empreintes en temps constant |
 
-Ces protections sont partielles : l'interface graphique et le presse-papiers
-peuvent garder leurs propres copies du mot de passe.
+Les bibliothèques gardent aussi des copies temporaires des clés. Trois mesures
+les effacent :
+
+- l'option `zeroize` des bibliothèques cryptographiques est activée ;
+- la mémoire de travail d'Argon2id est fournie puis effacée par cryptfile, car la
+  crate `argon2` libère la sienne sans l'effacer ;
+- la pile est nettoyée après chaque calcul de clé (`with_clean_stack`), comme le
+  fait `sodium_stackzero` dans libsodium.
+
+`tests/memory_wipe.rs` cherche les clés dans la mémoire libérée et, sous Windows,
+sur la pile.
+
+Ces protections restent partielles. La saisie du mot de passe, l'interface
+graphique et le presse-papiers peuvent garder leurs propres copies. Les registres
+du processeur et la veille prolongée ne sont pas couverts, et le contenu des
+fichiers traités n'est pas effacé de la mémoire.
 
 ## Fichiers et données
 

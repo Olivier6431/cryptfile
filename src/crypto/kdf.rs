@@ -5,12 +5,12 @@
 //!   MasterKey + salt →  HKDF      →  SubKeys { chacha_key, aes_key, mac_key }
 
 use anyhow::Result;
-use argon2::{Algorithm, Argon2, Params, Version};
-use hkdf::Hkdf;
+use argon2::{Algorithm, Argon2, Block, Params, Version};
+use hkdf::SimpleHkdf;
 use sha3::Sha3_256;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
-use crate::crypto::secret::Secret;
+use crate::crypto::secret::{Secret, with_clean_stack};
 
 // ─── Paramètres Argon2id ─────────────────────────────────────────────────────
 
@@ -124,14 +124,26 @@ pub fn derive_master_key(
 
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon2_params);
 
-    let mut key = [0u8; 32];
-    argon2
-        .hash_password_into(password, salt.as_slice(), &mut key)
-        .map_err(|e| anyhow::anyhow!("Argon2id échoué : {e}"))?;
+    // Mémoire de travail fournie par nous : la crate libère la sienne sans
+    // l'effacer, alors que la clé se recalcule à partir des derniers blocs.
+    let block_count = argon2.params().block_count();
+    let mut blocks = Zeroizing::new(Vec::new());
+    blocks
+        .try_reserve_exact(block_count)
+        .map_err(|_| anyhow::anyhow!("Mémoire insuffisante pour Argon2id"))?;
+    blocks.resize(block_count, Block::default());
 
-    let master = MasterKey(Secret::new(key));
-    key.zeroize(); // Efface le tampon intermédiaire (la copie vit dans Secret).
-    Ok(master)
+    let mut key = Secret::zeroed();
+    with_clean_stack(|| {
+        argon2.hash_password_into_with_memory(
+            password,
+            salt.as_slice(),
+            &mut key[..],
+            blocks.as_mut_slice(),
+        )
+    })
+    .map_err(|e| anyhow::anyhow!("Argon2id échoué : {e}"))?;
+    Ok(MasterKey(key))
 }
 
 /// Dérive les sous-clés depuis la clé maître via HKDF-SHA3-256.
@@ -141,22 +153,20 @@ pub fn derive_master_key(
 /// - 32 pour aes_key     (AES-256-GCM, mode paranoïaque)
 /// - 32 pour mac_key     (BLAKE3 keyed hash global)
 pub fn derive_subkeys(master_key: &MasterKey, hkdf_salt: &[u8; 32]) -> Result<SubKeys> {
-    let hk = Hkdf::<Sha3_256>::new(Some(hkdf_salt.as_slice()), &master_key.0[..]);
-
     // Étiquette de séparation de domaine : identifiant fixe du protocole,
     // indépendant de la version du format de fichier (« v1 » ≠ format v2).
-    let mut okm = [0u8; 96];
-    hk.expand(b"cryptfile-v1-subkeys", &mut okm)
-        .map_err(|_| anyhow::anyhow!("HKDF expand échoué"))?;
+    let mut okm = Secret::<96>::zeroed();
+    with_clean_stack(|| {
+        SimpleHkdf::<Sha3_256>::new(Some(hkdf_salt.as_slice()), &master_key.0[..])
+            .expand(b"cryptfile-v1-subkeys", &mut okm[..])
+    })
+    .map_err(|_| anyhow::anyhow!("HKDF expand échoué"))?;
 
-    let subkeys = SubKeys {
+    Ok(SubKeys {
         chacha_key: Secret::from_slice(&okm[..32]),
         aes_key: Secret::from_slice(&okm[32..64]),
         mac_key: Secret::from_slice(&okm[64..96]),
-    };
-    okm.zeroize();
-
-    Ok(subkeys)
+    })
 }
 
 /// Hash de vérification du mot de passe stocké dans l'en-tête.
@@ -165,11 +175,13 @@ pub fn derive_subkeys(master_key: &MasterKey, hkdf_salt: &[u8; 32]) -> Result<Su
 /// Ne compromet pas la sécurité : l'attaquant doit quand même passer par Argon2id.
 pub fn password_verification_hash(master_key: &MasterKey) -> [u8; 32] {
     // « v1 » : étiquette de domaine fixe du protocole, pas la version du format.
-    *blake3::keyed_hash(
-        blake3::hash(b"cryptfile-v1-key-verify").as_bytes(),
-        &master_key.0[..],
-    )
-    .as_bytes()
+    with_clean_stack(|| {
+        *blake3::keyed_hash(
+            blake3::hash(b"cryptfile-v1-key-verify").as_bytes(),
+            &master_key.0[..],
+        )
+        .as_bytes()
+    })
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────

@@ -3,8 +3,9 @@
 //! [`Secret<N>`] stocke `N` octets sensibles dans une allocation sur le tas
 //! dont les pages sont **verrouillées** (best-effort) via `region` :
 //! `VirtualLock` sous Windows, `mlock` sous Unix. Le verrouillage empêche le
-//! noyau de faire migrer ces pages vers le fichier d'échange (swap) ou
-//! l'hibernation, où les clés survivraient en clair au-delà de leur usage.
+//! noyau de faire migrer ces pages vers le fichier d'échange (swap), où les clés
+//! survivraient en clair. Il ne protège **pas** de la veille prolongée, qui
+//! copie toute la mémoire sur le disque.
 //!
 //! À la libération, les octets sont zéroïsés. Le verrouillage, lui, n'est
 //! **jamais explicitement défait** : le `LockGuard` de `region` est
@@ -35,7 +36,16 @@ impl<const N: usize> Secret<N> {
     /// Enferme `data` dans une page verrouillée. La copie source `data`
     /// reste à la charge de l'appelant (à zéroïser s'il s'agit d'un tampon).
     pub fn new(data: [u8; N]) -> Self {
-        let data = Box::new(data);
+        let mut data = data;
+        let mut secret = Self::zeroed();
+        secret.data.copy_from_slice(&data);
+        data.zeroize();
+        secret
+    }
+
+    /// Alloue un secret nul, à remplir sur place : aucune copie intermédiaire.
+    pub fn zeroed() -> Self {
+        let data = Box::new([0u8; N]);
         // Verrouille la page ; le guard est oublié pour ne jamais déverrouiller
         // (voir la doc du module : le déverrouillage panique sur page partagée).
         if let Ok(guard) = region::lock(data.as_ptr(), N) {
@@ -46,11 +56,9 @@ impl<const N: usize> Secret<N> {
 
     /// Construit depuis un slice de longueur exactement `N`.
     pub fn from_slice(slice: &[u8]) -> Self {
-        let mut buf = [0u8; N];
-        buf.copy_from_slice(slice);
-        let s = Self::new(buf);
-        buf.zeroize();
-        s
+        let mut secret = Self::zeroed();
+        secret.data.copy_from_slice(slice);
+        secret
     }
 }
 
@@ -73,6 +81,39 @@ impl<const N: usize> Drop for Secret<N> {
         // déverrouillée explicitement — voir la doc du module).
         self.data.zeroize();
     }
+}
+
+// ─── Nettoyage de la pile ─────────────────────────────────────────────────────
+
+/// Profondeur de pile effacée après un calcul sensible.
+const STACK_WIPE_BYTES: usize = 64 * 1024;
+
+/// Exécute `f`, puis efface la zone de pile qu'elle a utilisée.
+///
+/// Les bibliothèques laissent des copies de clés dans leurs variables locales,
+/// hors de portée de `zeroize`. Même principe que `sodium_stackzero` de
+/// libsodium. Effacement au mieux : les registres et les copies faites par le
+/// système ne sont pas couverts.
+///
+/// Un secret retourné par `f` doit être sur le tas ([`Secret`], `Box`) : sinon,
+/// ses propres déplacements laisseraient de nouvelles copies.
+#[inline(never)]
+pub fn with_clean_stack<T>(f: impl FnOnce() -> T) -> T {
+    #[inline(never)]
+    fn call<T>(f: impl FnOnce() -> T) -> T {
+        f()
+    }
+
+    #[inline(never)]
+    fn wipe() {
+        let mut stack = [0u8; STACK_WIPE_BYTES];
+        stack.zeroize();
+        std::hint::black_box(&stack);
+    }
+
+    let result = call(f);
+    wipe();
+    result
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────

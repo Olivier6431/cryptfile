@@ -4,19 +4,22 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+# `zeroize` partout : sans cette option, ces crates laissent des copies des clés
+# en mémoire (vérifié par tests/memory_wipe.rs).
+
 # Chiffrement symétrique
-chacha20poly1305 = "0.10"
-aes-gcm          = "0.10"
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
+aes-gcm          = { version = "0.11", features = ["zeroize"] }
 # Flux XChaCha20 pur pour l'enveloppe de déni plausible
-chacha20         = "0.9"
+chacha20         = { version = "0.10", features = ["cipher", "xchacha", "zeroize"] }
 
 # Dérivation de clé
-argon2 = "0.5"
-hkdf   = "0.12"
-sha3   = "0.10"
+argon2 = { version = "0.6", features = ["zeroize"] }
+hkdf   = "0.13"
+sha3   = { version = "0.12", features = ["zeroize"] }
 
 # MAC rapide (remplace BLAKE2b)
-blake3 = "1"
+blake3 = { version = "1", features = ["zeroize"] }
 
 # Zéroïsation mémoire des données sensibles
 zeroize = { version = "1", features = ["derive"] }

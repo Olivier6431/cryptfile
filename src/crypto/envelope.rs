@@ -43,14 +43,14 @@ use std::io::{Read, Write};
 use anyhow::Result;
 use chacha20::XChaCha20;
 use chacha20::cipher::{KeyIvInit, StreamCipher};
-use hkdf::Hkdf;
+use hkdf::SimpleHkdf;
 use rand::RngCore;
 use sha3::Sha3_256;
 use zeroize::Zeroizing;
 
 use crate::crypto::kdf::{self, KdfParams, MasterKey};
 use crate::crypto::keyfile::KeyfileKey;
-use crate::crypto::secret::Secret;
+use crate::crypto::secret::{Secret, with_clean_stack};
 
 /// Taille du sel Argon2id de l'enveloppe.
 pub const SALT_LEN: usize = 32;
@@ -92,7 +92,7 @@ pub fn ensure_covers(inner: &KdfParams) -> Result<()> {
 /// Début d'enveloppe à écrire tel quel, et cipher à appliquer à la suite.
 pub struct Sealed {
     pub prefix: [u8; OVERHEAD as usize],
-    pub cipher: XChaCha20,
+    pub cipher: Box<XChaCha20>,
 }
 
 /// Prépare une nouvelle enveloppe, avec un sel et un nonce aléatoires.
@@ -125,7 +125,7 @@ pub fn open(
     keyfile_keys: &[Option<KeyfileKey>],
     first_block: &[u8],
     is_header: impl Fn(&[u8]) -> bool,
-) -> Result<Option<XChaCha20>> {
+) -> Result<Option<Box<XChaCha20>>> {
     let opens = |key: &Secret<32>| {
         let mut block = first_block.to_vec();
         new_cipher(key, nonce).apply_keystream(&mut block);
@@ -156,15 +156,17 @@ fn envelope_key(
     if let Some(k) = keyfile_key {
         ikm.extend_from_slice(&k.0[..]);
     }
-    let mut key = Zeroizing::new([0u8; 32]);
-    Hkdf::<Sha3_256>::new(Some(salt), &ikm)
-        .expand(KEY_LABEL, &mut key[..])
-        .map_err(|_| anyhow::anyhow!("HKDF expand échoué"))?;
-    Ok(Secret::from_slice(&key[..]))
+    let mut key = Secret::zeroed();
+    with_clean_stack(|| {
+        SimpleHkdf::<Sha3_256>::new(Some(salt), &ikm).expand(KEY_LABEL, &mut key[..])
+    })
+    .map_err(|_| anyhow::anyhow!("HKDF expand échoué"))?;
+    Ok(key)
 }
 
-fn new_cipher(key: &Secret<32>, nonce: &[u8; NONCE_LEN]) -> XChaCha20 {
-    XChaCha20::new((&**key).into(), nonce.into())
+/// Sur le tas : déplacer le cipher ne copie pas son état, qui contient la clé.
+fn new_cipher(key: &Secret<32>, nonce: &[u8; NONCE_LEN]) -> Box<XChaCha20> {
+    with_clean_stack(|| Box::new(XChaCha20::new((&**key).into(), nonce.into())))
 }
 
 // ─── Adaptateurs de flux ──────────────────────────────────────────────────────
@@ -172,11 +174,11 @@ fn new_cipher(key: &Secret<32>, nonce: &[u8; NONCE_LEN]) -> XChaCha20 {
 /// Writer qui applique le keystream XChaCha20 avant d'écrire dans `inner`.
 pub struct CipherWriter<W: Write> {
     inner: W,
-    cipher: XChaCha20,
+    cipher: Box<XChaCha20>,
 }
 
 impl<W: Write> CipherWriter<W> {
-    pub fn new(inner: W, cipher: XChaCha20) -> Self {
+    pub fn new(inner: W, cipher: Box<XChaCha20>) -> Self {
         Self { inner, cipher }
     }
 }
@@ -197,11 +199,11 @@ impl<W: Write> Write for CipherWriter<W> {
 /// Reader qui applique le keystream XChaCha20 après lecture depuis `inner`.
 pub struct CipherReader<R: Read> {
     inner: R,
-    cipher: XChaCha20,
+    cipher: Box<XChaCha20>,
 }
 
 impl<R: Read> CipherReader<R> {
-    pub fn new(inner: R, cipher: XChaCha20) -> Self {
+    pub fn new(inner: R, cipher: Box<XChaCha20>) -> Self {
         Self { inner, cipher }
     }
 }
@@ -220,8 +222,11 @@ impl<R: Read> Read for CipherReader<R> {
 mod tests {
     use super::*;
 
-    fn test_cipher() -> XChaCha20 {
-        XChaCha20::new((&[0x42u8; 32]).into(), (&[0x13u8; 24]).into())
+    fn test_cipher() -> Box<XChaCha20> {
+        Box::new(XChaCha20::new(
+            (&[0x42u8; 32]).into(),
+            (&[0x13u8; 24]).into(),
+        ))
     }
 
     #[test]
