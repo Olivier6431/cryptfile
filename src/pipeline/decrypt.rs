@@ -24,8 +24,10 @@ use indicatif::ProgressBar;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::crypto::{cost, kdf, keyfile};
+use crate::crypto::cost::CostPolicy;
+use crate::crypto::{kdf, keyfile};
 use crate::format::header::{Flags, Header};
+use crate::pipeline::limits::{Budget, RestoreLimits};
 use crate::pipeline::output;
 use crate::util::{Cancel, to_u64};
 
@@ -46,9 +48,10 @@ pub struct DecryptConfig {
     pub keyfile_ordered: bool,
     /// Remplace une sortie existante au lieu de la refuser.
     pub overwrite: bool,
-    /// Accepte un Argon2id plus coûteux que le mode paranoïaque, jusqu'aux bornes
-    /// absolues. À réserver aux fichiers dont l'origine est connue.
-    pub allow_heavy: bool,
+    /// Réglages Argon2id acceptés.
+    pub cost: CostPolicy,
+    /// Limites d'écriture de la sortie.
+    pub limits: RestoreLimits,
     /// Permet d'arrêter l'opération.
     pub cancel: Cancel,
 }
@@ -74,8 +77,8 @@ const AUTH_TAG_SIZE: u64 = 32;
 /// # Errors
 ///
 /// Échoue si le mot de passe ou un keyfile est faux, si `input` est altéré, illisible
-/// ou trop coûteux à ouvrir, si `output` existe déjà ou ne peut pas être écrit, ou si
-/// l'opération est annulée.
+/// ou trop coûteux à ouvrir, si `output` existe déjà ou ne peut pas être écrit, si
+/// l'espace disque manque ou si l'opération est annulée.
 pub fn decrypt(
     input: &Path,
     output: &Path,
@@ -95,6 +98,10 @@ pub fn decrypt(
     } else {
         output::ensure_available(output, config.overwrite)?;
     }
+
+    // Sans compression, la taille finale est connue : inutile de commencer.
+    let budget = Budget::new(output, &config.limits, &config.cancel);
+    budget.ensure_room(least_output(&header, chunks_len))?;
 
     let subkeys = derive_subkeys(&header, config)?;
 
@@ -118,11 +125,21 @@ pub fn decrypt(
     };
     let plain = PlainReader::new(&mut input, chunks_len, &header, &subkeys, second)?;
     if is_archive {
-        restore::restore_dir(plain, compressed, output)?;
+        restore::restore_dir(plain, compressed, output, config.overwrite, budget)?;
     } else {
-        restore::restore_file(plain, compressed, output, config.overwrite)?;
+        restore::restore_file(plain, compressed, output, config.overwrite, budget)?;
     }
     Ok(repaired.saturating_add(repaired_chunks))
+}
+
+/// Taille minimale de la sortie, ou 0 si elle ne peut pas être prévue.
+fn least_output(header: &Header, chunks_len: u64) -> u64 {
+    // Compressé, ou archive : elle peut contenir des fichiers à trous.
+    if header.flags.intersects(Flags::COMPRESSED | Flags::ARCHIVE) {
+        return 0;
+    }
+    // Reed-Solomon ajoute 8 octets tous les 128 ; tags et longueurs sont négligés.
+    (chunks_len / 136).saturating_mul(128)
 }
 
 /// Lit l'en-tête (RS-décodé et réparé si besoin) et retourne aussi la taille de
@@ -149,9 +166,7 @@ pub(super) fn derive_subkeys(header: &Header, config: &DecryptConfig) -> Result<
     kdf_params
         .validate()
         .context("Paramètres KDF de l'en-tête hors limites : fichier corrompu ou forgé")?;
-    if !config.allow_heavy {
-        cost::ensure_usual(&kdf_params)?;
-    }
+    config.cost.check(&kdf_params, &header.argon2_salt)?;
     let mut master_key = kdf::derive_master_key(&config.password, &header.argon2_salt, &kdf_params)
         .context("Dérivation Argon2id échouée")?;
 

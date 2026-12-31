@@ -2,8 +2,6 @@
 
 mod decrypt;
 
-pub(super) use decrypt::HeavyFiles;
-
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +9,7 @@ use anyhow::{Context, Result};
 use indicatif::ProgressBar;
 use zeroize::Zeroizing;
 
+use cryptfile::crypto::cost::HeavyFile;
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::output::{encrypted_path, ensure_available, is_encrypted};
@@ -24,6 +23,7 @@ use cryptfile::util::{
 };
 
 use super::planned_output;
+use super::state::Failure;
 use crate::app::Action;
 use crate::options::Options;
 use crate::widgets::name;
@@ -39,8 +39,12 @@ pub(super) struct Job {
     pub(super) password: Zeroizing<String>,
     pub(super) options: Options,
     pub(super) cancel: Cancel,
-    /// Fichiers réparés pendant le déchiffrement, tous éléments confondus.
+    /// Fichiers réparés pendant le déchiffrement.
     pub(super) repaired: RefCell<Vec<String>>,
+    /// Fichiers coûteux que l'utilisateur accepte d'ouvrir, à ce coût précis.
+    pub(super) accepted: Vec<(PathBuf, HeavyFile)>,
+    /// Fichiers refusés pour leur coût.
+    pub(super) refused: RefCell<Vec<(PathBuf, HeavyFile)>>,
 }
 
 impl Job {
@@ -60,14 +64,17 @@ impl Job {
         }
     }
 
-    /// Texte de l'erreur à afficher.
-    pub(super) fn message(error: &anyhow::Error) -> String {
+    /// Erreur à afficher.
+    pub(super) fn failure(error: &anyhow::Error) -> Failure {
         // Une annulation ne montre pas l'étape interrompue, sauf s'il en reste
         // quelque chose.
-        if is_cancelled(error) && !error.is::<Leftover>() {
-            return "Annulé, rien n'a été modifié.".into();
-        }
-        format!("{error:#}")
+        let harmless = is_cancelled(error) && !error.is::<Leftover>();
+        let message = if harmless {
+            "Annulé, rien n'a été modifié.".into()
+        } else {
+            format!("{error:#}")
+        };
+        Failure { message, harmless }
     }
 
     /// Erreur au milieu d'un dossier traité fichier par fichier.

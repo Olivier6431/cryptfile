@@ -111,9 +111,11 @@ fn second_read_checks_the_global_mac_again() {
             PlainReader::new(reader, chunks_len, &header, &subkeys, Progress::default()).unwrap()
         };
         let compressed = !compression.is_empty();
-        assert!(restore_dir(read(), compressed, &out).is_err());
+        let config = dec_cfg();
+        let budget = || Budget::new(&out, &config.limits, &config.cancel);
+        assert!(restore_dir(read(), compressed, &out, false, budget()).is_err());
         assert!(!out.exists());
-        assert!(restore_file(read(), compressed, &out, false).is_err());
+        assert!(restore_file(read(), compressed, &out, false, budget()).is_err());
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
 }

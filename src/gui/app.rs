@@ -1,19 +1,16 @@
 //! État de l'application et boucle d'affichage.
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, mpsc};
 
 use eframe::egui;
-use indicatif::ProgressBar;
 use zeroize::{Zeroize, Zeroizing};
 
-use cryptfile::util::Cancel;
-
 use crate::generator::Generator;
+use crate::heavy::Heavy;
 use crate::options::Options;
 use crate::selection::Selection;
 use crate::widgets::name;
+use crate::worker::{Outcome, Worker};
 
 #[derive(Default, PartialEq, Clone, Copy)]
 pub(super) enum Action {
@@ -21,26 +18,6 @@ pub(super) enum Action {
     Encrypt,
     Decrypt,
     Shred,
-}
-
-pub(super) struct Worker {
-    pub(super) pb: Arc<ProgressBar>,
-    /// Rang de l'élément en cours, à partir de 0.
-    pub(super) current: Arc<AtomicUsize>,
-    pub(super) cancel: Cancel,
-    pub(super) rx: mpsc::Receiver<Outcome>,
-}
-
-/// Ce que l'opération a donné.
-#[derive(Default)]
-pub(super) struct Outcome {
-    /// Un résultat par élément traité, dans l'ordre du choix. Il en manque si
-    /// l'utilisateur a annulé.
-    pub(super) results: Vec<Result<String, String>>,
-    /// Fichiers chiffrés abîmés, mais déchiffrés sans perte.
-    pub(super) repaired: Vec<String>,
-    /// Un fichier a été refusé, car trop coûteux à ouvrir.
-    pub(super) heavy: bool,
 }
 
 /// Messages à afficher après une opération.
@@ -75,8 +52,8 @@ pub(super) struct App {
 
     pub(super) options: Options,
     pub(super) keyfile_error: Option<String>,
-    /// Un des fichiers choisis a été refusé, car trop coûteux à ouvrir.
-    pub(super) heavy: bool,
+    /// Fichiers refusés, car trop coûteux à ouvrir.
+    pub(super) heavy: Heavy,
 
     pub(super) generator: Generator,
 
@@ -85,20 +62,17 @@ pub(super) struct App {
 
     // Worker en cours + dernier résultat
     pub(super) worker: Option<Worker>,
+    /// La fenêtre se fermera à la fin de l'opération.
+    pub(super) closing: bool,
+    /// Restes possibles d'une opération interrompue, près des éléments choisis.
+    pub(super) interrupted: Vec<PathBuf>,
     pub(super) report: Option<Report>,
 }
 
 impl eframe::App for App {
-    /// Interroge le worker, même quand la fenêtre est cachée.
+    /// Appelé même quand la fenêtre est cachée.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if let Some(w) = &self.worker {
-            if let Ok(outcome) = w.rx.try_recv() {
-                self.worker = None;
-                self.finish(outcome);
-            } else {
-                ctx.request_repaint_after(std::time::Duration::from_millis(80));
-            }
-        }
+        self.follow_worker(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -154,10 +128,10 @@ impl App {
         }
         self.report = None;
         // L'accord donné ne portait pas sur ces éléments.
-        self.heavy = false;
-        self.options.allow_heavy = false;
+        self.heavy = Heavy::default();
         // La confirmation affichée ne portait pas sur ces éléments.
         self.confirming = false;
+        self.interrupted = self.selection.interrupted_outputs();
     }
 
     /// Revient au premier écran. Aucun choix ne passe d'une opération à la suivante.
@@ -168,24 +142,26 @@ impl App {
 
     /// Enregistre les résultats. Les éléments en échec ou non traités
     /// restent choisis.
-    fn finish(&mut self, outcome: Outcome) {
-        let Outcome {
-            results,
-            repaired,
-            heavy,
-        } = outcome;
-        self.heavy |= heavy;
+    pub(super) fn finish(&mut self, outcome: Outcome) {
+        let items = outcome.items;
         let mut report = Report {
-            skipped: self.selection.len().saturating_sub(results.len()),
-            repaired,
+            skipped: self.selection.len().saturating_sub(items.len()),
             ..Default::default()
         };
         let alone = self.selection.len() == 1;
-        for (path, result) in self.selection.paths().zip(&results) {
-            match result {
-                Ok(message) => report.done.push(message.clone()),
-                Err(message) if alone => report.failed.push(message.clone()),
-                Err(message) => report.failed.push(format!("{} : {message}", name(path))),
+        let mut results = Vec::with_capacity(items.len());
+        let mut heavy = Vec::new();
+        for (path, item) in self.selection.paths().zip(items) {
+            results.push(item.result.as_ref().map(|_| ()).map_err(|_| ()));
+            report.repaired.extend(item.repaired);
+            heavy.extend(item.heavy);
+            match item.result {
+                Ok(message) => report.done.push(message),
+                Err(failure) if alone => report.failed.push(failure.message),
+                Err(failure) => {
+                    let message = format!("{} : {}", name(path), failure.message);
+                    report.failed.push(message);
+                }
             }
         }
         if report.is_success() {
@@ -199,6 +175,9 @@ impl App {
         } else {
             self.selection.keep_failed(&results);
         }
+        self.heavy.add(heavy);
+        self.heavy.keep_only(&self.selection);
+        self.interrupted = self.selection.interrupted_outputs();
         self.report = Some(report);
     }
 }

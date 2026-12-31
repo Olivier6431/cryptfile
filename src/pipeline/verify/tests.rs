@@ -1,4 +1,5 @@
 mod deletion;
+mod partial;
 mod races;
 mod settings;
 

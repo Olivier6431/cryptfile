@@ -87,6 +87,8 @@ impl LockedFile {
 
     /// Force l'écriture du contenu sur le disque.
     pub(crate) fn sync(&self) -> Result<()> {
+        #[cfg(test)]
+        anyhow::ensure!(!SYNC_FAILS.get(), "Synchronisation refusée (test)");
         self.file
             .sync_all()
             .with_context(|| format!("Synchronisation de : {}", self.path.display()))
@@ -153,7 +155,19 @@ fn open_exclusively(path: &Path) -> std::io::Result<File> {
         const FILE_SHARE_READ: u32 = 1;
         options.share_mode(FILE_SHARE_READ);
     }
-    options.open(path)
+    let file = options.open(path)?;
+    // Verrou volontaire : seul un autre cryptfile le respecte.
+    #[cfg(unix)]
+    if matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
+        return Err(std::io::ErrorKind::ResourceBusy.into());
+    }
+    Ok(file)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Simule un disque qui refuse la synchronisation.
+    pub(crate) static SYNC_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]

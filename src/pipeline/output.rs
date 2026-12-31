@@ -4,11 +4,18 @@
 //! renommée une fois complète. Un échec ne laisse donc ni fichier partiel, ni
 //! ancien fichier détruit.
 
-use std::fs::{self, File};
+mod interrupted;
+mod pending;
+
+use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-use rand::RngCore;
+use anyhow::Result;
+
+pub use interrupted::interrupted_outputs;
+#[cfg(test)]
+pub(super) use pending::CREATED;
+pub(super) use pending::{PendingDir, PendingOutput};
 
 /// Vrai si `path` porte l'extension `.crypt`.
 #[must_use]
@@ -107,101 +114,10 @@ fn already_exists(output: &Path) -> anyhow::Error {
     )
 }
 
-/// Fichier temporaire, supprimé à la libération s'il n'a pas été validé.
-pub(super) struct PendingOutput {
-    temp: PathBuf,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Nombre de fichiers temporaires créés par ce thread.
-    pub(super) static CREATED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-impl PendingOutput {
-    /// Crée un fichier temporaire au nom aléatoire dans le dossier de `output`.
-    pub(super) fn create(output: &Path) -> Result<(Self, File)> {
-        let mut bytes = [0u8; 8];
-        rand::rngs::OsRng.fill_bytes(&mut bytes);
-        let name = format!(".cryptfile-{:016x}.tmp", u64::from_le_bytes(bytes));
-        let temp = output.with_file_name(name);
-        let file = File::create_new(&temp)
-            .with_context(|| format!("Création du fichier temporaire : {}", temp.display()))?;
-        #[cfg(test)]
-        CREATED.set(CREATED.get() + 1);
-        Ok((Self { temp }, file))
-    }
-
-    pub(super) fn path(&self) -> &Path {
-        &self.temp
-    }
-
-    /// Donne au fichier son nom définitif. Son contenu doit déjà être synchronisé
-    /// et son handle fermé.
-    pub(super) fn persist(self, output: &Path, overwrite: bool) -> Result<()> {
-        if !overwrite {
-            // Réserve le nom de façon atomique : un fichier apparu pendant le
-            // traitement n'est jamais écrasé.
-            File::create_new(output).map_err(|e| match e.kind() {
-                std::io::ErrorKind::AlreadyExists => already_exists(output),
-                _ => anyhow::Error::new(e).context(format!("Création de : {}", output.display())),
-            })?;
-        }
-        if let Err(e) = fs::rename(&self.temp, output) {
-            if !overwrite {
-                let _ = fs::remove_file(output); // Notre réservation, vide.
-            }
-            return Err(e).with_context(|| format!("Création de : {}", output.display()));
-        }
-        sync_parent(output);
-        Ok(())
-    }
-}
-
-impl Drop for PendingOutput {
-    fn drop(&mut self) {
-        // Sans effet après `persist` : le fichier a changé de nom.
-        let _ = fs::remove_file(&self.temp);
-    }
-}
-
-/// Synchronise le renommage lui-même (best-effort, inutile sous Windows).
-fn sync_parent(output: &Path) {
-    if cfg!(unix) {
-        let parent = output.parent().filter(|p| !p.as_os_str().is_empty());
-        if let Ok(dir) = File::open(parent.unwrap_or(Path::new("."))) {
-            let _ = dir.sync_all();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::TempDir;
-
-    fn count(dir: &TempDir) -> usize {
-        fs::read_dir(dir.path()).unwrap().count()
-    }
-
-    #[test]
-    fn persist_never_replaces_a_file_that_appeared_meanwhile() {
-        let tmp = TempDir::new().unwrap();
-        let out = tmp.path().join("out");
-        let (pending, file) = PendingOutput::create(&out).unwrap();
-        drop(file);
-        fs::write(&out, b"apparu entre-temps").unwrap();
-        assert!(pending.persist(&out, false).is_err());
-        assert_eq!(fs::read(&out).unwrap(), b"apparu entre-temps");
-        assert_eq!(count(&tmp), 1); // Temporaire nettoyé.
-    }
-
-    #[test]
-    fn dropped_output_leaves_nothing() {
-        let tmp = TempDir::new().unwrap();
-        drop(PendingOutput::create(&tmp.path().join("out")).unwrap());
-        assert_eq!(count(&tmp), 0);
-    }
 
     #[test]
     fn distinct_detects_other_spelling_of_same_path() {

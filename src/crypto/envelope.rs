@@ -85,7 +85,7 @@ fn envelope_params() -> KdfParams {
 pub fn ensure_covers(inner: &KdfParams) -> Result<()> {
     let max = KdfParams::paranoid();
     anyhow::ensure!(
-        cost::ensure_usual(inner).is_ok(),
+        cost::is_usual(inner),
         "Avec le déni plausible, Argon2id est limité à {} Kio et {} passes",
         max.memory_kib,
         max.iterations
@@ -132,7 +132,8 @@ pub fn seal(password: &[u8], keyfile_key: Option<&KeyfileKey>) -> Result<Sealed>
 /// # Errors
 ///
 /// Échoue si la dérivation de clé échoue. Une enveloppe qui ne s'ouvre pas donne
-/// `Ok(None)`.
+/// `Ok(None)`. Si la mémoire manque pour le format actuel, l'ancien est quand même
+/// essayé, et [`kdf::MemoryShortage`] est rendu s'il ne s'ouvre pas non plus.
 pub fn open(
     password: &[u8],
     salt: &[u8; SALT_LEN],
@@ -147,16 +148,32 @@ pub fn open(
         is_header(&block)
     };
 
-    let master = kdf::derive_master_key(password, salt, &envelope_params())?;
-    for keyfile_key in keyfile_keys {
-        let key = envelope_key(&master, salt, keyfile_key.as_ref())?;
-        if opens(&key) {
-            return Ok(Some(new_cipher(&key, nonce)));
+    let shortage = match kdf::derive_master_key(password, salt, &envelope_params()) {
+        Ok(master) => {
+            for keyfile_key in keyfile_keys {
+                let key = envelope_key(&master, salt, keyfile_key.as_ref())?;
+                if opens(&key) {
+                    return Ok(Some(new_cipher(&key, nonce)));
+                }
+            }
+            None
         }
-    }
+        // L'ancien format demande quatre fois moins de mémoire : il reste à essayer.
+        Err(e) if e.is::<kdf::MemoryShortage>() => Some(e),
+        Err(e) => return Err(e),
+    };
 
     // Ancien format : la clé d'enveloppe est directement la clé maître.
-    let legacy = kdf::derive_master_key(password, salt, &KdfParams::standard())?;
+    let legacy = match (
+        kdf::derive_master_key(password, salt, &KdfParams::standard()),
+        shortage,
+    ) {
+        (Ok(legacy), None) => legacy,
+        (Ok(legacy), Some(_)) if opens(&legacy.0) => legacy,
+        // Le format actuel n'a pas pu être essayé : le mot de passe est peut-être bon.
+        (_, Some(shortage)) => return Err(shortage),
+        (Err(e), None) => return Err(e),
+    };
     Ok(opens(&legacy.0).then(|| new_cipher(&legacy.0, nonce)))
 }
 

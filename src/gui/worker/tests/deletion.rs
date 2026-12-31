@@ -105,7 +105,7 @@ mod windows {
         let cancel = Cancel::default();
         cancel.request();
         let result = Job::delete_encrypted(&encrypted, &file, &config(cancel));
-        let message = Job::message(&result.unwrap_err());
+        let message = Job::failure(&result.unwrap_err()).message;
         assert!(message.contains("est gardé"), "{message}");
 
         fs::write(&file, b"autre").unwrap();

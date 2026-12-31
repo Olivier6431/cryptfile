@@ -10,7 +10,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use super::{DecryptConfig, deniable};
-use crate::crypto::cost::{self, HeavyKdf};
+use crate::crypto::cost::HeavyFile;
 use crate::crypto::envelope::{CipherReader, OVERHEAD};
 use crate::format::header::{Flags, Header, MAGIC};
 use crate::util::to_u64;
@@ -113,12 +113,13 @@ pub fn read_flags(path: &Path) -> Option<Flags> {
 ///
 /// # Errors
 ///
-/// Retourne le coût demandé s'il dépasse celui du mode paranoïaque.
-pub fn ensure_usual_cost(path: &Path) -> Result<(), HeavyKdf> {
+/// Retourne le fichier et le coût demandé s'il dépasse celui du mode paranoïaque.
+pub fn ensure_usual_cost(path: &Path) -> Result<(), HeavyFile> {
     let header = File::open(path)
         .ok()
         .and_then(|file| Header::read_from(&mut BufReader::new(file)).ok());
-    header.map_or(Ok(()), |h| cost::ensure_usual(&h.kdf_params()))
+    let refused = header.and_then(|h| HeavyFile::unless_usual(&h.kdf_params(), &h.argon2_salt));
+    refused.map_or(Ok(()), Err)
 }
 
 /// Retranche un éventuel padding, dont la taille est écrite en fin de fichier.

@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod decrypt;
 pub mod encrypt;
+pub mod limits;
 pub mod output;
 pub mod verify;
 

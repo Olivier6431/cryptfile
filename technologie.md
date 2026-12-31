@@ -102,7 +102,11 @@ pourrait épuiser la mémoire. Au-delà du coût du mode paranoïaque (1 Gio, ou
 mémoire × passes), le fichier est donc refusé avant ce calcul, sauf accord explicite.
 Avec le déni plausible, ouvrir l'enveloppe pour lire ces réglages utilise déjà 1 Gio.
 Dans un dossier, les fichiers refusés sont nommés avant de commencer, sauf ceux en
-déni plausible, refusés à leur tour. L'accord garde lisibles les fichiers de
+déni plausible, refusés à leur tour.
+
+L'accord (`CostPolicy::Accepted`) porte sur les fichiers affichés, au coût affiché : un
+autre sel ou d'autres réglages sont de nouveau refusés. Il sert une seule fois, et
+disparaît si la liste change. Il garde lisibles les fichiers de
 l'ancienne ligne de commande, qui permettait plus. Au-delà de 4 Gio, 64 passes ou un
 parallélisme de 64, le refus est définitif (`src/crypto/cost.rs` et `kdf.rs`).
 
@@ -120,7 +124,10 @@ paranoïaques : aucun réglage ne peut être écrit en clair dans le fichier. Te
 un mot de passe sur l'enveloppe coûte ainsi au moins autant que sur le contenu.
 
 L'ancienne enveloppe (mot de passe seul, réglages standard) n'est plus produite,
-mais elle est essayée automatiquement au déchiffrement.
+mais elle est essayée automatiquement au déchiffrement, après l'actuelle. Si la mémoire
+manque pour l'actuelle (1 Gio), l'ancienne (256 Mio) est quand même essayée. Si elle ne
+s'ouvre pas non plus, l'erreur parle de la mémoire, pas du mot de passe : le format
+actuel n'a pas pu être essayé. Aucun réglage n'est réduit.
 
 ## Protection des secrets en mémoire
 
@@ -160,51 +167,16 @@ fichiers traités n'est pas effacé de la mémoire.
 À l'aller, l'archive tar passe directement en mémoire vers le chiffrement : elle
 n'est jamais écrite en clair sur le disque.
 
-### Vérifier d'abord, déchiffrer ensuite
-
-Le fichier chiffré est lu deux fois :
-
-1. Le MAC global de tout le fichier est contrôlé, sans rien déchiffrer ni écrire.
-2. Les blocs sont déchiffrés en mémoire, puis décompressés ou extraits directement
-   à leur place. Chaque tag et le MAC global sont revérifiés, car le fichier a pu
-   changer entre-temps.
-
-Argon2id n'est calculé qu'une fois. L'[audit de Picocrypt](https://github.com/Picocrypt/storage/blob/main/Picocrypt.Audit.Report.pdf)
-(PCC-004) recommande d'authentifier avant de déchiffrer. Cela évite aussi toute
-copie en clair hors de la sortie. En contrepartie, le fichier est lu deux fois.
-
-Les sorties sont écrites sous un nom temporaire, puis renommées une fois
-complètes : un échec ne détruit pas le fichier précédent. Un dossier est extrait
-directement à son emplacement. En cas d'échec, il est supprimé, sauf s'il existait
-déjà : il peut contenir d'autres fichiers.
-
-### Vérification avant suppression
-
-Avant de supprimer l'original ou le fichier chiffré, `src/pipeline/verify.rs` les
-compare. Il exige les réglages Argon2id, options et commentaire choisis au
-chiffrement, puis le même contenu, par empreinte BLAKE3. Un dossier doit avoir
-exactement les mêmes éléments, sans lien ni doublon, et ne contenir aucun keyfile.
-
-Le résultat, `Verified`, garde ces fichiers ouverts et ne permet de supprimer qu'eux.
-
-**Sous Windows**, chaque fichier est ouvert en refusant aux autres programmes de
-l'écrire, le renommer ou le supprimer (`src/util/locked_file.rs`), et l'écrasement
-passe par ce même fichier ouvert. Le système ne retire un fichier que par son nom, une
-fois le verrou rendu : le fichier vidé est donc renommé au hasard, et son identité
-(lue par `winapi-util`, sans `unsafe` ici) recontrôlée juste avant.
-
-**Sous Linux et macOS**, il n'y a pas de verrou obligatoire. La suppression
-automatique y est désactivée, comme sur un disque réseau (voir
-[modele-de-menace.md](modele-de-menace.md)).
-
-Cela ajoute un calcul Argon2id et une lecture complète. La relecture peut venir du
-cache du système : un défaut physique du disque peut échapper au contrôle.
+L'ordre des lectures, les fichiers temporaires, l'espace disque et la suppression sont
+décrits dans [protection-des-fichiers.md](protection-des-fichiers.md).
 
 ## Interface et outils
 
 | Crate | Rôle |
 |---|---|
 | `indicatif` | Suivi de la progression |
+| `fs4` | Espace disque libre, absent de la bibliothèque standard |
+| `winapi-util` | Identité d'un fichier sous Windows, sans `unsafe` ici |
 | `eframe` | Fenêtre et interface graphique, affichage par `glow` (OpenGL) |
 | `rfd` | Fenêtres « Choisir un fichier » du système |
 | `anyhow` | Messages d'erreur avec contexte |

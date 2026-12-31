@@ -8,6 +8,7 @@
 mod app;
 mod confirm;
 mod generator;
+mod heavy;
 mod keyfiles;
 mod options;
 mod password;

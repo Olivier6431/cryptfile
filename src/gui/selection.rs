@@ -1,13 +1,13 @@
 //! Fichiers et dossiers choisis, et leur liste à l'écran.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
 
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::decrypt::read_flags;
-use cryptfile::pipeline::output::is_encrypted;
+use cryptfile::pipeline::output::{interrupted_outputs, is_encrypted};
 
 use crate::app::App;
 use crate::widgets::{drop_zone, name};
@@ -128,6 +128,23 @@ impl Selection {
         flags.any(|f| f.contains(Flags::KEYFILE))
     }
 
+    /// Fichiers temporaires présents à côté des éléments, ou dans les dossiers choisis.
+    pub(super) fn interrupted_outputs(&self) -> Vec<PathBuf> {
+        let parents = self.sources.iter().filter_map(|s| s.path.parent());
+        let dirs = self.sources.iter().filter(|s| s.is_dir);
+        let folders: BTreeSet<&Path> = parents
+            .map(|p| {
+                if p.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    p
+                }
+            })
+            .chain(dirs.map(|s| s.path.as_path()))
+            .collect();
+        folders.into_iter().flat_map(interrupted_outputs).collect()
+    }
+
     /// Vrai si l'en-tête d'un des éléments n'est pas lisible.
     pub(super) fn has_unknown(&self) -> bool {
         self.sources.iter().any(|s| s.flags.is_none())
@@ -175,6 +192,7 @@ impl App {
         if let Some(i) = removed {
             self.selection.remove(i);
             self.report = None;
+            self.heavy.keep_only(&self.selection);
         }
     }
 }

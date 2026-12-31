@@ -71,7 +71,8 @@ le garde dans la liste, pour réessayer.
 
 **Annuler** arrête l'opération en cours. Le résultat incomplet est effacé et les
 originaux sont gardés, mais les fichiers déjà traités le restent. Un fichier dont la
-suppression a commencé est supprimé jusqu'au bout.
+suppression a commencé est supprimé jusqu'au bout. **Fermer la fenêtre** fait de même :
+elle se ferme une fois l'opération arrêtée, ou reste ouverte s'il y a un problème à lire.
 
 **Supprimer** écrase chaque fichier une fois avec des données aléatoires, le
 renomme, puis le supprime, même s'il est en lecture seule. Pour un dossier, les
@@ -106,7 +107,8 @@ Au chiffrement, elles sont dans **Options avancées**. Aucune n'est nécessaire.
   suppression : fermez-le, puis recommencez.
 - Seuls les fichiers comparés sont supprimés. Un fichier ajouté entre-temps est
   gardé, avec son dossier, et cryptfile vous prévient.
-- Au moindre doute avant la suppression, tout est gardé.
+- Au moindre doute avant la suppression, tout est gardé. Si elle s'arrête en chemin,
+  cryptfile liste ce qui est supprimé et ce qui est gardé.
 - L'option est refusée sur un disque réseau, pour un lien et pour un dossier qui en
   contient.
 - Elle n'existe pas sous Linux ni macOS, qui ne savent pas empêcher un autre
@@ -134,7 +136,21 @@ dégâts », seul l'en-tête est réparable.
 
 Un fichier piégé peut demander énormément de mémoire pour bloquer l'ordinateur.
 cryptfile refuse donc ceux qui demandent plus que ses propres réglages. S'il s'agit
-d'un de vos anciens fichiers, cochez la case qui apparaît pour l'ouvrir quand même.
+d'un de vos anciens fichiers, cochez la case qui apparaît pour l'ouvrir quand même. Cet
+accord vaut une seule fois, pour les fichiers et les ressources affichés.
+
+De même, le déchiffrement s'arrête avant de remplir le disque. Le résultat incomplet est
+effacé et le fichier chiffré gardé : libérez de la place, puis recommencez.
+
+### L'opération s'est arrêtée de manière inattendue
+
+Vérifiez vos fichiers avant de recommencer : le dernier élément peut être incomplet. Les
+éléments déjà réussis sont indiqués.
+
+Si cryptfile signale une opération interrompue, des éléments `.cryptfile-….tmp` sont
+restés à côté de vos fichiers, peut-être en clair. Il ne les supprime pas lui-même : une
+autre fenêtre les utilise peut-être. Sinon, glissez-les dans cryptfile et choisissez
+**Supprimer**.
 
 ### Rendre méconnaissable
 
@@ -146,8 +162,9 @@ porter l'extension `.dec` : remettez celle d'origine.
 ## Sécurité
 
 Les algorithmes, leurs réglages et le format de fichier sont décrits dans
-[technologie.md](technologie.md), et les attaques prises en compte dans
-[modele-de-menace.md](modele-de-menace.md).
+[technologie.md](technologie.md), la protection de vos fichiers contre les pertes dans
+[protection-des-fichiers.md](protection-des-fichiers.md), et les attaques prises en
+compte dans [modele-de-menace.md](modele-de-menace.md).
 
 Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
 [SECURITY.md](SECURITY.md).
@@ -177,7 +194,8 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
 - **Anciens fichiers en déni plausible** : ceux créés avant la correction de
   l'enveloppe s'ouvrent toujours, mais un attaquant peut y tester des mots de passe
   sans le fichier-clé et à moindre coût. Déchiffrez-les puis chiffrez-les à nouveau.
-- **Le déni plausible est lent** : il utilise toujours 1 Gio de mémoire.
+- **Le déni plausible est lent** : il utilise toujours 1 Gio de mémoire. Avec moins, seuls
+  les anciens fichiers de ce type s'ouvrent (256 Mio).
 - **Le déni plausible est fragile** : si les 56 premiers octets sont abîmés, le
   fichier est irrécupérable.
 - **Suppression non garantie sur SSD** : le disque peut conserver d'anciennes
@@ -188,9 +206,8 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
   ouvert, peut échapper au verrou.
 - **Arrêt brutal pendant une suppression** : le fichier en cours peut être détruit en
   partie. Avec la suppression automatique, l'autre version est déjà vérifiée.
-- **Arrêt brutal pendant un déchiffrement** : il peut laisser en clair un fichier
-  `.cryptfile-….tmp` à côté de la sortie, ou un dossier incomplet. Supprimez-les
-  alors vous-même.
+- **Arrêt brutal ou coupure de courant** : un déchiffrement peut laisser en clair un
+  élément `.cryptfile-….tmp`, que cryptfile signale ensuite sans l'effacer.
 - **Déchiffrement en deux lectures** : le fichier est entièrement vérifié, puis
   déchiffré. C'est plus sûr, mais plus long sur les gros fichiers.
 - **Veille prolongée** : elle copie la mémoire sur le disque, clés comprises.

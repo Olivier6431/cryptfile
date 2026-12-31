@@ -127,6 +127,24 @@ pub struct SubKeys {
 
 // ─── Fonctions publiques ──────────────────────────────────────────────────────
 
+/// La mémoire demandée par Argon2id n'est pas disponible.
+///
+/// Ne dit rien du fichier ni du mot de passe : un autre moment ou un autre
+/// ordinateur peut suffire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryShortage;
+
+impl std::fmt::Display for MemoryShortage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Mémoire insuffisante pour Argon2id : fermez d'autres programmes, puis \
+             recommencez",
+        )
+    }
+}
+
+impl std::error::Error for MemoryShortage {}
+
 /// Dérive la clé maître depuis le mot de passe avec Argon2id.
 ///
 /// `salt` doit être un sel aléatoire de 32 bytes (généré une seule fois par
@@ -134,7 +152,7 @@ pub struct SubKeys {
 ///
 /// # Errors
 ///
-/// Échoue si Argon2id refuse `params` ou si la mémoire manque.
+/// Échoue si Argon2id refuse `params`, ou avec [`MemoryShortage`] si la mémoire manque.
 pub fn derive_master_key(
     password: &[u8],
     salt: &[u8; 32],
@@ -156,7 +174,7 @@ pub fn derive_master_key(
     let mut blocks = Zeroizing::new(Vec::new());
     blocks
         .try_reserve_exact(block_count)
-        .map_err(|_| anyhow::anyhow!("Mémoire insuffisante pour Argon2id"))?;
+        .map_err(|_| MemoryShortage)?;
     blocks.resize(block_count, Block::default());
 
     let mut key = Secret::zeroed();

@@ -33,13 +33,16 @@ fn forged(params: &KdfParams) -> Vec<u8> {
     forged
 }
 
-/// Déchiffre `bytes`. En cas d'échec, rien ne doit rester sur le disque.
-fn open(bytes: &[u8], allow_heavy: bool) -> Result<Vec<u8>> {
+/// Déchiffre `bytes`. `consent` : l'utilisateur accepte le coût annoncé. En cas d'échec, rien ne doit rester sur le disque.
+fn open(bytes: &[u8], consent: bool) -> Result<Vec<u8>> {
     let tmp = TempDir::new().unwrap();
     let (enc, dec) = (tmp.path().join("enc"), tmp.path().join("dec"));
     fs::write(&enc, bytes).unwrap();
     let config = DecryptConfig {
-        allow_heavy,
+        cost: match ensure_usual_cost(&enc) {
+            Err(file) if consent => CostPolicy::Accepted(file),
+            _ => CostPolicy::Usual,
+        },
         ..dec_cfg()
     };
     if let Err(error) = decrypt(&enc, &dec, &config, None) {
@@ -79,7 +82,7 @@ fn heavy_file_inside_a_deniable_envelope_is_refused() {
             b"secret"
         );
         let error = open(&envelope(&forged(&HEAVY)), false).unwrap_err();
-        assert!(error.is::<cost::HeavyKdf>(), "{error:#}");
+        assert!(error.is::<crate::crypto::cost::HeavyFile>(), "{error:#}");
     }
 }
 

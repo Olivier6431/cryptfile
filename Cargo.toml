@@ -60,6 +60,9 @@ flate2 = "1"
 tar = "0.4.45" # antérieures : RUSTSEC-2026-0067 et 0068
 walkdir = "2"
 
+# Espace disque libre, pour arrêter un déchiffrement avant de remplir le disque
+fs4 = "1.1"
+
 # Identité d'un fichier ouvert et nombre de ses noms, sans `unsafe` ici.
 # Déjà utilisé par walkdir.
 [target.'cfg(windows)'.dependencies]

@@ -86,7 +86,7 @@ mod windows {
         fs::write(dir.join("sous").join("nouveau"), b"important").unwrap();
         fs::create_dir(dir.join("autre")).unwrap();
         let error = verified.delete_source().unwrap_err();
-        assert!(error.to_string().contains("ajoutés"), "{error:#}");
+        assert!(format!("{error:#}").contains("ajoutés"), "{error:#}");
         assert_eq!(
             fs::read(dir.join("sous").join("nouveau")).unwrap(),
             b"important"

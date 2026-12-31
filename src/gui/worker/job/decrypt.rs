@@ -7,17 +7,19 @@ use anyhow::{Context, Result};
 use indicatif::ProgressBar;
 use zeroize::Zeroizing;
 
+use cryptfile::crypto::cost::{CostPolicy, HeavyFile};
 use cryptfile::pipeline::decrypt::ensure_usual_cost;
 use cryptfile::pipeline::output::{decrypted_path, ensure_available, is_encrypted};
 use cryptfile::pipeline::{DecryptConfig, decrypt, ensure_can_delete, verify_decrypted};
 use cryptfile::util::{Leftover, is_cancelled, list_files, to_u64};
 
 use super::Job;
+use crate::heavy::shown_cost;
 use crate::widgets::name;
 
 /// Refus d'un dossier qui contient des fichiers trop coûteux à ouvrir.
 #[derive(Debug)]
-pub(in crate::worker) struct HeavyFiles(Vec<String>);
+pub(super) struct HeavyFiles(Vec<String>);
 
 impl fmt::Display for HeavyFiles {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -41,17 +43,34 @@ impl Job {
         let config = DecryptConfig {
             password: Zeroizing::new(self.password.as_bytes().to_vec()),
             keyfiles: self.options.keyfiles.clone(),
-            allow_heavy: self.options.allow_heavy,
+            cost: self.cost_policy(path),
             cancel: self.cancel.clone(),
             ..Default::default()
         };
-        if decrypt(path, output, &config, Some(pb))? > 0 {
+        let repaired = decrypt(path, output, &config, Some(pb)).inspect_err(|e| {
+            if let Some(file) = e.downcast_ref::<HeavyFile>() {
+                self.refuse(path, file.clone());
+            }
+        })?;
+        if repaired > 0 {
             self.repaired.borrow_mut().push(name(path));
         }
         if self.options.shred_after {
             Self::delete_encrypted(path, output, &config)?;
         }
         Ok(())
+    }
+
+    /// L'accord donné ne vaut que pour ce fichier et le coût affiché.
+    fn cost_policy(&self, path: &Path) -> CostPolicy {
+        let accepted = self.accepted.iter().find(|(p, _)| p == path);
+        accepted.map_or(CostPolicy::Usual, |(_, file)| {
+            CostPolicy::Accepted(file.clone())
+        })
+    }
+
+    fn refuse(&self, path: &Path, file: HeavyFile) {
+        self.refused.borrow_mut().push((path.to_path_buf(), file));
     }
 
     /// Supprime le fichier chiffré, après avoir relu et comparé la sortie.
@@ -88,9 +107,7 @@ impl Job {
         for file in &files {
             ensure_available(&decrypted_path(file), false)?;
         }
-        if !self.options.allow_heavy {
-            self.refuse_heavy(&files)?;
-        }
+        self.refuse_heavy(&files)?;
 
         pb.set_length(to_u64(files.len().max(1)));
         for (done, file) in files.iter().enumerate() {
@@ -109,13 +126,12 @@ impl Job {
     fn refuse_heavy(&self, files: &[PathBuf]) -> Result<(), HeavyFiles> {
         let mut heavy = Vec::new();
         for file in files {
-            if let Err(cost) = ensure_usual_cost(file) {
+            if let Err(cost) = ensure_usual_cost(file)
+                && !self.accepted.iter().any(|(p, c)| p == file && *c == cost)
+            {
                 let shown = file.strip_prefix(&self.path).unwrap_or(file).display();
-                let memory = cost.memory_kib.div_ceil(1024);
-                heavy.push(format!(
-                    "{shown} : {memory} Mio, {} passe(s)",
-                    cost.iterations
-                ));
+                heavy.push(format!("{shown} : {}", shown_cost(&cost)));
+                self.refuse(file, cost);
             }
         }
         if heavy.is_empty() {

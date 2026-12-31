@@ -8,6 +8,7 @@ use indicatif::ProgressBar;
 
 use crate::app::{Action, App, Report};
 use crate::options::{hint, warning};
+use crate::report::ui_interrupted;
 use crate::worker::planned_output;
 
 impl App {
@@ -34,13 +35,20 @@ impl App {
         self.ui_report(ui, report);
         self.ui_selection(ui);
         ui.add_space(6.0);
+        if self.worker.is_none() {
+            ui_interrupted(ui, &self.interrupted);
+        }
 
         // Rien n'est modifiable pendant une opération.
         ui.add_enabled_ui(self.worker.is_none(), |ui| self.ui_choices(ui));
         ui.add_space(12.0);
 
         if let Some(worker) = &self.worker {
-            ui.label("En cours, ne fermez pas la fenêtre…");
+            ui.label(if self.closing {
+                "Arrêt en cours : la fenêtre se fermera ensuite."
+            } else {
+                "En cours…"
+            });
             let current = worker.current.load(Ordering::Relaxed);
             if self.selection.len() > 1
                 && let Some(path) = self.selection.paths().nth(current)

@@ -1,5 +1,6 @@
 //! Suppression de fichiers vérifiés, et d'eux seuls.
 
+use std::fmt;
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use anyhow::{Context, Result};
@@ -76,12 +77,17 @@ impl Verified {
     ///
     /// Échoue sans rien supprimer si le fichier chiffré ou un original n'est plus en
     /// place, ou si la suppression n'est pas sûre ici ([`ensure_can_delete`]).
-    /// Échoue aussi s'il reste des éléments à la fin.
+    /// Échoue avec [`PartialDeletion`] si la suppression s'arrête en chemin ou s'il
+    /// reste des éléments à la fin.
     pub fn delete_source(self) -> Result<()> {
         ensure_can_delete(&self.plain)?;
         self.encrypted.sync()?;
         self.ensure_in_place()?;
+        self.destroy_source(|_| {})
+    }
 
+    /// `before_each` est appelé avant chaque destruction, pour les tests.
+    pub(super) fn destroy_source(self, before_each: impl Fn(usize)) -> Result<()> {
         let Self {
             plain,
             contents,
@@ -90,20 +96,50 @@ impl Verified {
         let is_dir = std::fs::symlink_metadata(&plain)
             .with_context(|| format!("Accès à : {}", plain.display()))?
             .is_dir();
-        for file in contents.files {
-            encrypted.ensure_in_place()?;
-            file.destroy(None)?;
+
+        let mut report = PartialDeletion::default();
+        let mut files = contents.files.into_iter();
+        while let Some(file) = files.next() {
+            before_each(report.deleted.len());
+            let path = file.path().to_path_buf();
+            // Contrôles d'abord : leur échec laisse ce fichier intact.
+            let checked = encrypted
+                .ensure_in_place()
+                .and_then(|()| file.ensure_in_place());
+            let result = match checked {
+                Ok(()) => file.destroy(None).inspect_err(|_| {
+                    report.damaged = Some(path.clone());
+                }),
+                Err(e) => Err(e),
+            };
+            if let Err(cause) = result {
+                if report.damaged.is_none() {
+                    report.kept.push(path);
+                }
+                report.kept.extend(files.map(|f| f.path().to_path_buf()));
+                // Un fichier disparu entre-temps n'est ni gardé, ni supprimé par nous.
+                report.kept.retain(|p| p.symlink_metadata().is_ok());
+                return Err(cause.context(report));
+            }
+            report.deleted.push(path);
         }
-        if is_dir {
-            // Du plus profond au moins profond.
-            let mut dirs = contents.dirs;
-            dirs.sort_by_key(|dir| std::cmp::Reverse(dir.components().count()));
-            dirs.push(plain);
-            for dir in &dirs {
-                remove_dir(dir)?;
+        if !is_dir {
+            return Ok(());
+        }
+
+        // Du plus profond au moins profond.
+        let mut dirs = contents.dirs;
+        dirs.sort_by_key(|dir| std::cmp::Reverse(dir.components().count()));
+        dirs.push(plain);
+        let mut cause = None;
+        // Un dossier occupé n'empêche pas de retirer les autres.
+        for dir in dirs {
+            if let Err(e) = remove_dir(&dir) {
+                cause.get_or_insert(e);
+                report.kept.push(dir);
             }
         }
-        Ok(())
+        cause.map_or(Ok(()), |cause| Err(cause.context(report)))
     }
 
     /// Supprime le fichier chiffré.
@@ -128,6 +164,42 @@ impl Verified {
             .files
             .iter()
             .try_for_each(LockedFile::ensure_in_place)
+    }
+}
+
+/// Bilan d'une suppression qui n'est pas allée au bout.
+#[derive(Debug, Default)]
+pub struct PartialDeletion {
+    /// Fichiers supprimés. Le fichier chiffré les contient.
+    pub deleted: Vec<PathBuf>,
+    /// Fichiers intacts, ou dossiers qui ne sont pas vides.
+    pub kept: Vec<PathBuf>,
+    /// Fichier dont l'écrasement a commencé. Le fichier chiffré le contient.
+    pub damaged: Option<PathBuf>,
+}
+
+impl fmt::Display for PartialDeletion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        /// Nombre d'éléments nommés dans chaque liste.
+        const SHOWN: usize = 20;
+        write!(f, "Suppression incomplète.")?;
+        for (title, paths) in [
+            ("Supprimés", self.deleted.as_slice()),
+            ("Gardés", self.kept.as_slice()),
+            ("Peut-être abîmé", self.damaged.as_slice()),
+        ] {
+            if paths.is_empty() {
+                continue;
+            }
+            write!(f, "\n{title} ({}) :", paths.len())?;
+            for path in paths.iter().take(SHOWN) {
+                write!(f, "\n- {}", path.display())?;
+            }
+            if let Some(others @ 1..) = paths.len().checked_sub(SHOWN) {
+                write!(f, "\n- et {others} autres")?;
+            }
+        }
+        write!(f, "\nCause")
     }
 }
 

@@ -22,14 +22,15 @@ use flate2::read::GzDecoder;
 use super::decrypt::input::{self, Input};
 use super::decrypt::{self, DecryptConfig, chunks::decrypt_chunks};
 use super::encrypt::EncryptConfig;
-use crate::crypto::cost;
+use super::limits::RestoreLimits;
+use crate::crypto::cost::CostPolicy;
 use crate::crypto::kdf::SubKeys;
 use crate::format::header::{Flags, Header};
 use crate::util::Cancel;
 use crate::util::locked_file::LockedFile;
 
 use compare::{Contents, compare_archive};
-pub use verified::{CAN_DELETE_VERIFIED, Verified, ensure_can_delete};
+pub use verified::{CAN_DELETE_VERIFIED, PartialDeletion, Verified, ensure_can_delete};
 
 /// Vérifie que `encrypted` restitue exactement `source` (fichier ou dossier).
 ///
@@ -52,8 +53,9 @@ pub fn verify_encrypted(
         keyfiles: config.keyfiles.clone(),
         keyfile_ordered: config.keyfile_ordered,
         overwrite: false,
-        // Sans danger : les réglages du fichier doivent être exactement ceux-ci.
-        allow_heavy: cost::ensure_usual(&config.kdf_params).is_err(),
+        cost: CostPolicy::Exactly(config.kdf_params.clone()),
+        // Rien n'est écrit pendant une vérification.
+        limits: RestoreLimits::default(),
         cancel: config.cancel.clone(),
     };
     ensure_keyfiles_outside(source, &config.keyfiles)

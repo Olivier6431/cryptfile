@@ -1,5 +1,7 @@
 //! Résultat d'une opération.
 
+use std::path::PathBuf;
+
 use eframe::egui;
 
 use crate::app::{Action, App, Report};
@@ -29,7 +31,7 @@ impl App {
         ui_repaired(ui, &report.repaired);
         if report.skipped > 0 {
             let count = report.skipped;
-            ui.label(format!("Annulé : {count} élément(s) non traité(s)."));
+            ui.label(format!("{count} élément(s) non traité(s)."));
         }
         if !report.done.is_empty() {
             ui.label("Les éléments réussis ont été retirés de la liste.");
@@ -88,8 +90,34 @@ impl App {
     }
 }
 
-/// Nombre de fichiers réparés nommés à l'écran.
-const SHOWN_REPAIRED: usize = 5;
+/// Signale d'éventuels restes, sans jamais les supprimer : ils peuvent appartenir à un
+/// autre cryptfile encore ouvert.
+pub(super) fn ui_interrupted(ui: &mut egui::Ui, paths: &[PathBuf]) {
+    if paths.is_empty() {
+        return;
+    }
+    ui.collapsing(
+        "⚠  Une opération a peut-être été interrompue ici",
+        |ui| {
+            ui.label(
+                "Ces éléments temporaires peuvent contenir vos données en clair. Si aucun \
+             autre cryptfile n'est en train de travailler, cliquez sur « Recommencer », \
+             glissez-les ici, puis choisissez « Supprimer ».",
+            );
+            for path in paths.iter().take(SHOWN_FILES) {
+                ui.label(path.display().to_string());
+            }
+            let others = paths.len().saturating_sub(SHOWN_FILES);
+            if others > 0 {
+                ui.label(format!("et {others} autres"));
+            }
+        },
+    );
+    ui.add_space(6.0);
+}
+
+/// Nombre de fichiers nommés à l'écran.
+const SHOWN_FILES: usize = 5;
 
 /// Prévient que des fichiers chiffrés étaient abîmés, même si tout est récupéré.
 fn ui_repaired(ui: &mut egui::Ui, files: &[String]) {
@@ -98,10 +126,10 @@ fn ui_repaired(ui: &mut egui::Ui, files: &[String]) {
     }
     ui.add_space(8.0);
     warning(ui, "⚠  Fichiers abîmés, mais récupérés sans perte :");
-    for file in files.iter().take(SHOWN_REPAIRED) {
+    for file in files.iter().take(SHOWN_FILES) {
         ui.label(file);
     }
-    let others = files.len().saturating_sub(SHOWN_REPAIRED);
+    let others = files.len().saturating_sub(SHOWN_FILES);
     if others > 0 {
         ui.label(format!("et {others} autres"));
     }

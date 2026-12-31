@@ -1,10 +1,13 @@
 //! Tests de l'état et de l'affichage, sans fenêtre.
 
+mod consent;
+mod stop;
+
 use std::path::Path;
+use std::sync::{Arc, mpsc};
 
 use super::*;
-use cryptfile::crypto::kdf::MAX_MEMORY_KIB;
-use cryptfile::format::header::Header;
+use crate::worker::{Failure, Item};
 use cryptfile::pipeline::CAN_DELETE_VERIFIED;
 
 #[derive(Debug)]
@@ -26,10 +29,18 @@ fn chosen(names: &[&str]) -> Selection {
     selection
 }
 
+/// Fin d'opération, avec un résultat par élément traité.
 fn outcome(results: Vec<Result<String, String>>) -> Outcome {
+    let item = |result: Result<String, String>| Item {
+        result: result.map_err(|message| Failure {
+            message,
+            harmless: false,
+        }),
+        repaired: Vec::new(),
+        heavy: Vec::new(),
+    };
     Outcome {
-        results,
-        ..Default::default()
+        items: results.into_iter().map(item).collect(),
     }
 }
 
@@ -40,8 +51,10 @@ fn paths(app: &App) -> Vec<&Path> {
 /// Lance l'opération et attend sa fin, comme le fait la fenêtre.
 fn launch_and_wait(app: &mut App) -> Report {
     app.launch_worker();
-    let worker = app.worker.take().unwrap();
-    app.finish(worker.rx.recv().unwrap());
+    while app.worker.is_some() {
+        app.follow_worker(&egui::Context::default());
+        std::thread::yield_now();
+    }
     app.report.clone().unwrap()
 }
 
@@ -107,15 +120,10 @@ fn encrypted_file_is_recognized_and_its_keyfile_requested() {
 
 #[test]
 fn dropping_a_file_during_an_operation_changes_nothing() {
-    let (_tx, rx) = mpsc::channel();
+    let (_sender, updates) = mpsc::channel();
     let mut app = App {
         selection: chosen(&["a.txt"]),
-        worker: Some(Worker {
-            pb: Arc::new(ProgressBar::hidden()),
-            current: Arc::default(),
-            cancel: Cancel::default(),
-            rx,
-        }),
+        worker: Some(Worker::new(updates)),
         ..Default::default()
     };
     show_frame(&mut app, &["b.txt"]);
@@ -245,55 +253,4 @@ fn elements_not_processed_after_a_cancellation_stay_selected() {
     assert_eq!(paths(&app), ["b", "c", "d"].map(Path::new));
     assert_eq!(*app.password, "secret");
     show_frame(&mut app, &[]);
-}
-
-/// Un fichier piégé est refusé avant de commencer, même au milieu d'un dossier.
-#[test]
-fn heavy_files_are_refused_until_the_user_agrees() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let dir = tmp.path().join("d");
-    std::fs::create_dir(&dir).unwrap();
-    for file in ["a", "b", "0"] {
-        std::fs::write(dir.join(file), b"contenu").unwrap();
-    }
-    let mut app = App::default();
-    app.select(vec![dir.clone()]);
-    app.password = Zeroizing::new("motdepasse".into());
-    app.options.per_file = true;
-    assert!(launch_and_wait(&mut app).is_success());
-    for file in ["a", "b", "0"] {
-        std::fs::remove_file(dir.join(file)).unwrap();
-    }
-
-    let path = dir.join("b.crypt");
-    for file in [&dir.join("a.crypt"), &path] {
-        let bytes = std::fs::read(file).unwrap();
-        let mut header = Header::read_from(&mut &bytes[..]).unwrap();
-        let body = header.encoded_size();
-        header.argon2_mem_kib = MAX_MEMORY_KIB;
-        let mut forged = header.to_bytes_encoded().unwrap();
-        forged.extend_from_slice(&bytes[body..]);
-        std::fs::write(file, forged).unwrap();
-    }
-
-    for target in [&dir, &path] {
-        app.reset();
-        app.select(vec![target.clone()]);
-        app.action = Action::Decrypt;
-        app.password = Zeroizing::new("motdepasse".into());
-        let report = launch_and_wait(&mut app);
-        assert!(report.failed[0].contains("piégé"), "{:?}", report.failed);
-        // L'accord porte sur tout le dossier : chaque fichier est nommé.
-        let names = ["a.crypt : 4096 Mio", "b.crypt : 4096 Mio"];
-        let named = names.iter().all(|n| report.failed[0].contains(n));
-        assert_eq!(named, target == &dir, "{:?}", report.failed);
-        assert!(app.heavy && !app.options.allow_heavy);
-        assert!(!dir.join("0").exists(), "dossier traité à moitié");
-        show_frame(&mut app, &[]);
-    }
-
-    // L'accord ne s'étend pas aux fichiers ajoutés ensuite.
-    app.options.allow_heavy = true;
-    app.select(vec!["autre.crypt".into()]);
-    assert!(!app.heavy && !app.options.allow_heavy);
 }

@@ -180,14 +180,14 @@ fn heavy_kdf_needs_an_explicit_choice() {
     encrypt(&input, &enc, &config, None).unwrap();
 
     let error = decrypt(&enc, &dec, &dec_cfg(), None).unwrap_err();
-    assert!(error.is::<cost::HeavyKdf>(), "{error:#}");
+    assert!(error.is::<crate::crypto::cost::HeavyFile>(), "{error:#}");
     assert!(ensure_usual_cost(&enc).is_err());
     assert!(ensure_usual_cost(&input).is_ok());
     assert!(!dec.exists());
 
     // Les fichiers de l'ancienne ligne de commande restent lisibles.
     let config = DecryptConfig {
-        allow_heavy: true,
+        cost: CostPolicy::Accepted(ensure_usual_cost(&enc).unwrap_err()),
         ..dec_cfg()
     };
     decrypt(&enc, &dec, &config, None).unwrap();

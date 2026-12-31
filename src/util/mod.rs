@@ -1,5 +1,5 @@
 mod cancel;
-mod identity;
+pub(crate) mod identity;
 pub(crate) mod locked_file;
 pub mod secure_delete;
 
