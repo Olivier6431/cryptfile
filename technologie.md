@@ -214,9 +214,38 @@ les auteurs des algorithmes. Chaque fichier indique sa source.
 | Outil | Rôle |
 |---|---|
 | `cargo test` | Tests automatiques, dont les vecteurs officiels |
+| `cargo fuzz` | Fichiers piégés générés automatiquement (voir ci-dessous) |
 | `cargo clippy` | Erreurs courantes et style |
 | `cargo audit` | Failles connues dans les dépendances |
 | `cargo deny` | Failles, sources et licences des dépendances |
+
+### Fuzzing
+
+`fuzz/` est un projet séparé, qui cherche des entrées faisant échouer ces règles :
+
+| Cible | Règle vérifiée |
+|---|---|
+| `header` | Un en-tête accepté est identique une fois réécrit |
+| `reed_solomon` | Jusqu'à 4 octets abîmés par bloc sont toujours réparés |
+| `file` | Un fichier modifié est refusé, ou rend le contenu exact |
+| `archive` | Une archive piégée n'écrit rien hors du dossier de sortie |
+
+```sh
+rustup toolchain install nightly --profile minimal
+cargo install --locked cargo-fuzz
+cargo +nightly fuzz run file -- -max_total_time=600 -max_len=2048 -len_control=0
+```
+
+Sous Windows, le dossier de `clang_rt.asan_dynamic-x86_64.dll`, fourni avec Visual
+Studio, doit être dans le `PATH`. `tests/hostile_files.rs` reprend une partie de ces
+contrôles dans `cargo test`.
+
+**Après avoir modifié une cible, vérifiez qu'elle détecte un défaut** : retirez par
+exemple le contrôle du MAC global dans une copie du projet. Une cible qui ne trouve
+rien peut simplement mal tester.
+
+Non couverts : les liens symboliques sous Linux et macOS, les fichiers de plusieurs
+blocs et l'enveloppe `--deniable`, trop lente à tester ainsi (1 Gio par essai).
 
 ## Et le post-quantique ?
 

@@ -1,0 +1,48 @@
+[package]
+name = "cryptfile-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = { version = "1", features = ["derive"] }
+blake3 = "1"
+cryptfile = { path = ".." }
+libfuzzer-sys = "0.4"
+tar = "0.4.45"
+tempfile = "3"
+zeroize = "1"
+
+# Projet séparé : `cargo test` à la racine ne le compile pas.
+[workspace]
+
+[[bin]]
+name = "header"
+path = "fuzz_targets/header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reed_solomon"
+path = "fuzz_targets/reed_solomon.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "file"
+path = "fuzz_targets/file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive"
+path = "fuzz_targets/archive.rs"
+test = false
+doc = false
+bench = false
