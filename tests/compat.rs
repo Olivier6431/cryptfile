@@ -6,7 +6,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cryptfile::pipeline::{DecryptConfig, EncryptConfig, decrypt, encrypt};
+use cryptfile::pipeline::{
+    DecryptConfig, EncryptConfig, Integrity, Unreadable, check_integrity, decrypt, encrypt,
+};
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
@@ -74,6 +76,23 @@ fn v2_archive_still_opens() {
     assert_eq!(fs::read(out.join("sous/b.txt")).unwrap(), EXPECTED);
 }
 
+/// La vérification accepte les mêmes fichiers que le déchiffrement.
+#[test]
+fn v2_files_can_be_checked() {
+    let plain = config("motdepasse", vec![]);
+    let key = config("motdepasse", vec![fixture("legacy.key")]);
+    for (name, config) in [
+        ("v2_standard.crypt", &plain),
+        ("v2_compressed.crypt", &plain),
+        ("v2_padded.crypt", &plain),
+        ("v2_archive.crypt", &plain),
+        ("v2_all.crypt", &key),
+    ] {
+        let found = check_integrity(&fixture(name), config, None).unwrap();
+        assert_eq!(found, Integrity::Intact, "{name}");
+    }
+}
+
 // Enveloppe déniable : chaque essai alloue 1 Gio (vrais réglages). Deux tests
 // seulement, pour aller plus vite en parallèle sans saturer la mémoire.
 
@@ -92,6 +111,13 @@ fn deniable_current_format_opens() {
         "deniable_v2_keyfile.bin",
         &config("motdepasse", vec![fixture("legacy.key")]),
     );
+    // Sans le fichier-clé, impossible de dire si le fichier est abîmé.
+    let file = fixture("deniable_v2_keyfile.bin");
+    let with_key = config("motdepasse", vec![fixture("legacy.key")]);
+    let found = check_integrity(&file, &with_key, None).unwrap();
+    assert_eq!(found, Integrity::Intact);
+    let error = check_integrity(&file, &config("motdepasse", vec![]), None).unwrap_err();
+    assert!(!error.is::<Unreadable>(), "{error:#}");
 
     let tmp = TempDir::new().unwrap();
     let (input, enc, out) = (

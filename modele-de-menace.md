@@ -68,6 +68,18 @@ quel point le contenu se compresse.
   Sinon, il est gardé avec le fichier de départ, et l'utilisateur est prévenu.
 - Un élément illisible dans un dossier provoque une erreur : il n'est pas ignoré.
 
+## Vérification d'un fichier chiffré
+
+**Vérifier** suit les étapes du déchiffrement, avec les mêmes limites contre un fichier
+piégé, mais n'écrit rien : le contenu en clair ne passe que par la mémoire.
+
+- « Intact » veut dire que tout le fichier s'est déchiffré à cet instant. Cela ne prouve
+  pas que c'est la dernière version, ni que le disque restera fiable. Le système peut
+  aussi répondre depuis son cache, sans relire le disque.
+- Un mot de passe refusé n'est jamais présenté comme un fichier abîmé, ni l'inverse.
+  Quand les deux sont possibles (déni plausible), le message le dit.
+- Une panne de lecture du disque n'est pas présentée comme un fichier illisible.
+
 ## Perte de données pendant une suppression automatique
 
 Un fichier peut changer entre son contrôle et sa destruction. Cela arrive sans

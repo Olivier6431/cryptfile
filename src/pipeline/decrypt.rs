@@ -11,6 +11,7 @@
 //! 4. **Tout est revérifié à la seconde lecture** (AEAD de chaque chunk, puis MAC
 //!    global) : le fichier a pu changer entre les deux.
 
+mod check;
 pub(super) mod chunks;
 mod deniable;
 pub(super) mod input;
@@ -31,6 +32,7 @@ use crate::pipeline::limits::{Budget, RestoreLimits};
 use crate::pipeline::output;
 use crate::util::{Cancel, to_u64};
 
+pub use check::{Integrity, Unreadable, check_integrity};
 use chunks::{PlainReader, Progress, authenticate_chunks};
 use input::Input;
 pub use input::{ensure_usual_cost, read_flags};
@@ -110,25 +112,18 @@ pub fn decrypt(
 
     let subkeys = derive_subkeys(&header, config)?;
 
-    // ── Première lecture : tout authentifier, sans rien déchiffrer ────────
-    let first = Progress {
+    let content = Encrypted {
+        input: &mut input,
+        header: &header,
+        chunks_len,
+        subkeys: &subkeys,
+    };
+    let progress = Progress {
         bar: progress,
         start: 0,
         cancel: Some(&config.cancel),
     };
-    let repaired_chunks = authenticate_chunks(&mut input, chunks_len, &header, &subkeys, first)
-        .context("Vérification échouée")?;
-
-    // ── Seconde lecture : déchiffrer directement vers la sortie ───────────
-    input.restart()?;
-    let (reread, ..) = read_header(&mut input, size)?;
-    anyhow::ensure!(reread == header, "Le fichier a changé pendant la lecture");
-    let second = Progress {
-        bar: progress,
-        start: chunks_len / 2,
-        cancel: Some(&config.cancel),
-    };
-    let plain = PlainReader::new(&mut input, chunks_len, &header, &subkeys, second)?;
+    let (plain, repaired_chunks) = content.authenticate(progress)?;
     let restored = if is_archive {
         restore::restore_dir(plain, compressed, output, config.overwrite, budget)
     } else {
@@ -141,6 +136,37 @@ pub fn decrypt(
             "Le fichier chiffré est abîmé, mais {repaired} bloc(s) ont pu être réparés"
         ))),
         result => result.map(|()| repaired),
+    }
+}
+
+/// Fichier chiffré dont le mot de passe est accepté, pas encore authentifié.
+struct Encrypted<'a> {
+    input: &'a mut Input,
+    header: &'a Header,
+    chunks_len: u64,
+    subkeys: &'a kdf::SubKeys,
+}
+
+impl<'a> Encrypted<'a> {
+    /// Authentifie tout le fichier sans rien déchiffrer, puis revient au début.
+    ///
+    /// Retourne le contenu, à déchiffrer lors d'une seconde lecture, et le nombre de
+    /// blocs réparés.
+    fn authenticate(self, first: Progress<'a>) -> Result<(PlainReader<'a, &'a mut Input>, usize)> {
+        let (input, header, chunks_len) = (self.input, self.header, self.chunks_len);
+        let repaired = authenticate_chunks(&mut *input, chunks_len, header, self.subkeys, first)
+            .context("Vérification échouée")?;
+
+        input.restart()?;
+        let size = input.size();
+        let (reread, ..) = read_header(input, size)?;
+        anyhow::ensure!(reread == *header, "Le fichier a changé pendant la lecture");
+        let second = Progress {
+            start: chunks_len / 2,
+            ..first
+        };
+        let plain = PlainReader::new(input, chunks_len, header, self.subkeys, second)?;
+        Ok((plain, repaired))
     }
 }
 

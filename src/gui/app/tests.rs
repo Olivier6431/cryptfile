@@ -1,5 +1,6 @@
 //! Tests de l'état et de l'affichage, sans fenêtre.
 
+mod check;
 mod consent;
 mod stop;
 

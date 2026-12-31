@@ -40,15 +40,19 @@ impl Job {
         if self.options.shred_after {
             ensure_can_delete(path)?;
         }
-        let config = DecryptConfig {
+        let config = self.decrypt_config(path);
+        let decrypted = decrypt(path, output, &config, Some(pb));
+        self.finish_decryption(path, output, &config, decrypted)
+    }
+
+    pub(super) fn decrypt_config(&self, path: &Path) -> DecryptConfig {
+        DecryptConfig {
             password: Zeroizing::new(self.password.as_bytes().to_vec()),
             keyfiles: self.options.keyfiles.clone(),
             cost: self.cost_policy(path),
             cancel: self.cancel.clone(),
             ..Default::default()
-        };
-        let decrypted = decrypt(path, output, &config, Some(pb));
-        self.finish_decryption(path, output, &config, decrypted)
+        }
     }
 
     /// Conclut le déchiffrement. Le fichier chiffré n'est supprimé qu'après un succès
@@ -60,11 +64,7 @@ impl Job {
         config: &DecryptConfig,
         decrypted: Result<usize>,
     ) -> Result<()> {
-        let repaired = decrypted.inspect_err(|e| {
-            if let Some(file) = e.downcast_ref::<HeavyFile>() {
-                self.refuse(path, file.clone());
-            }
-        })?;
+        let repaired = decrypted.inspect_err(|e| self.note_heavy(path, e))?;
         if repaired > 0 {
             self.repaired.borrow_mut().push(name(path));
         }
@@ -80,6 +80,13 @@ impl Job {
         accepted.map_or(CostPolicy::Usual, |(_, file)| {
             CostPolicy::Accepted(file.clone())
         })
+    }
+
+    /// Retient `path` si `error` vient de son coût, pour demander un accord.
+    pub(super) fn note_heavy(&self, path: &Path, error: &anyhow::Error) {
+        if let Some(file) = error.downcast_ref::<HeavyFile>() {
+            self.refuse(path, file.clone());
+        }
     }
 
     fn refuse(&self, path: &Path, file: HeavyFile) {

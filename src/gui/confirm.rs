@@ -7,10 +7,19 @@ use crate::app::{Action, App};
 /// Nombre d'éléments nommés dans la fenêtre.
 const SHOWN: usize = 5;
 
+/// Jamais affiché : une vérification ne demande pas de confirmation.
+const NOTHING_DELETED: &str = "Rien ne sera supprimé.";
+
 impl App {
     /// Lance l'opération, ou demande d'abord confirmation si elle supprime.
     pub(super) fn request_launch(&mut self) {
-        if self.action == Action::Shred || self.options.shred_after {
+        let deletes = match self.action {
+            Action::Shred => true,
+            Action::Encrypt | Action::Decrypt => self.options.shred_after,
+            // La case a pu être cochée pour une autre action.
+            Action::Check => false,
+        };
+        if deletes {
             self.confirming = true;
         } else {
             self.launch_worker();
@@ -85,6 +94,7 @@ impl App {
             (Action::Decrypt, true) => {
                 "Les fichiers .crypt de ce dossier seront supprimés après déchiffrement."
             }
+            (Action::Check, _) => NOTHING_DELETED,
             (Action::Shred, false) => "Ce fichier sera supprimé définitivement.",
             (Action::Shred, true) => {
                 "Ce dossier et TOUT son contenu, sous-dossiers compris, seront \
@@ -109,6 +119,7 @@ impl App {
                 "Chaque fichier chiffré, y compris dans les dossiers, sera supprimé \
                  après son déchiffrement."
             }
+            (Action::Check, _) => NOTHING_DELETED,
             (Action::Shred, false) => "TOUS ces fichiers seront supprimés définitivement.",
             (Action::Shred, true) => {
                 "TOUS ces éléments, dossiers et contenu compris, seront supprimés \
@@ -122,6 +133,26 @@ impl App {
 mod tests {
     use super::*;
     use crate::options::Options;
+
+    #[test]
+    fn checking_never_asks_nor_deletes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("a.crypt");
+        std::fs::write(&file, b"important").unwrap();
+        let mut app = App {
+            action: Action::Check,
+            options: Options {
+                shred_after: true, // Coché avant de changer d'action.
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        app.selection.add(vec![file.clone()]);
+        app.request_launch();
+        assert!(!app.confirming);
+        assert!(app.worker.take().unwrap().first_result().is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"important");
+    }
 
     #[test]
     fn deleting_always_asks_first() {

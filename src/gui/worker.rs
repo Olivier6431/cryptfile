@@ -107,7 +107,7 @@ pub(super) fn planned_output(path: &Path, action: Action, options: &Options) -> 
         Action::Encrypt => Some(available_path(path, encrypted_path)),
         Action::Decrypt if is_dir => None,
         Action::Decrypt => Some(available_path(&decrypted_path(path), Path::to_path_buf)),
-        Action::Shred => None,
+        Action::Check | Action::Shred => None,
     }
 }
 

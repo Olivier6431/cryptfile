@@ -96,6 +96,29 @@ pub fn untar<R: Read>(
     Ok(())
 }
 
+/// Lit une archive tar jusqu'au bout, sans rien écrire.
+///
+/// # Errors
+///
+/// Échoue si l'archive est invalide ou incomplète.
+pub(super) fn check(reader: impl Read) -> Result<()> {
+    let context = "Lecture de l'archive";
+    let allowance = Cell::new(MAX_METADATA);
+    let mut archive = tar::Archive::new(Capped {
+        inner: reader,
+        allowance: &allowance,
+    });
+    // Passer à l'élément suivant lit le contenu du précédent. Ses trous ne sont pas
+    // reconstitués : ils peuvent être immenses.
+    for entry in archive.entries().context(context)? {
+        let size = entry.context(context)?.size();
+        allowance.set(size.saturating_add(MAX_METADATA));
+    }
+    // Le remplissage de fin, sans limite de taille.
+    allowance.set(u64::MAX);
+    Ok(())
+}
+
 /// Endroit où `tar` écrit l'élément `name` : il ignore les racines et les `.`.
 fn destination(output: &Path, name: &Path) -> PathBuf {
     let parts = name

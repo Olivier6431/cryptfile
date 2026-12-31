@@ -31,6 +31,7 @@ Logiciel graphique de chiffrement de fichiers et de dossiers par mot de passe,
 - **Reed-Solomon** : répare de petites corruptions du fichier chiffré.
 - **Compression** gzip et **masquage de la taille** (Padmé).
 - **Déni plausible** : sortie sans en-tête reconnaissable.
+- **Vérification** : contrôle un fichier chiffré sans rien écrire.
 - **Suppression** des fichiers avec écrasement préalable.
 
 ## Installation
@@ -57,6 +58,7 @@ Windows). Pour le compiler et l'ouvrir directement : `cargo run --release`.
 | Chiffrer le dossier `photos` | `photos.crypt`, un seul fichier |
 | Déchiffrer `rapport.pdf.crypt` | `rapport.pdf` |
 | Déchiffrer un dossier | Chaque fichier `.crypt` du dossier, sur place |
+| Vérifier un fichier ou un dossier | Aucun fichier créé, seulement un bilan |
 | Choisir plusieurs éléments | Un résultat pour chacun, avec le même mot de passe |
 
 Si un élément échoue, les autres sont quand même traités. cryptfile indique lequel et
@@ -74,6 +76,18 @@ prendre un moment s'il est gros. Les originaux sont gardés, et les fichiers dé
 le restent. Un fichier dont la suppression a commencé est supprimé jusqu'au bout.
 **Fermer la fenêtre** fait de même : elle se ferme une fois l'opération arrêtée, ou reste
 ouverte s'il y a un problème à lire.
+
+**Vérifier** relit un fichier chiffré en entier, avec son mot de passe, sans rien écrire
+ni modifier. Dans un dossier, chaque fichier `.crypt` est contrôlé. Le bilan est :
+
+- **Intact** : tout se déchiffre.
+- **Abîmé, mais réparable** : tout se déchiffre encore. Déchiffrez-le sans attendre, puis
+  chiffrez-le à nouveau sur un autre support.
+- **Illisible** : trop abîmé. Utilisez une sauvegarde.
+- **Vérification impossible** : mauvais mot de passe ou fichier inaccessible, par exemple.
+  Cela ne dit rien de l'état du fichier.
+
+C'est utile de temps en temps pour vos sauvegardes, mais ne les remplace pas.
 
 **Supprimer** écrase chaque fichier une fois avec des données aléatoires, le
 renomme, puis le supprime, même s'il est en lecture seule. Pour un dossier, les
@@ -194,7 +208,7 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
 
 - Utilisez un mot de passe long et unique, conservé dans un gestionnaire.
 - Rangez les fichiers-clés ailleurs que les fichiers chiffrés, avec une sauvegarde.
-- Vérifiez que le fichier se déchiffre avant de supprimer l'original.
+- Utilisez **Vérifier** avant de supprimer un original.
 - Activez le chiffrement du disque (BitLocker, LUKS, FileVault).
 
 ## Limites connues

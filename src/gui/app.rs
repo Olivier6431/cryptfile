@@ -17,6 +17,8 @@ pub(super) enum Action {
     #[default]
     Encrypt,
     Decrypt,
+    /// Contrôle des fichiers chiffrés, sans rien écrire.
+    Check,
     Shred,
 }
 

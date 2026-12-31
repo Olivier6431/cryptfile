@@ -1,5 +1,6 @@
 //! Opérations complètes, telles que l'interface les lance.
 
+mod check;
 mod deletion;
 mod states;
 

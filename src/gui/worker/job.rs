@@ -1,5 +1,6 @@
 //! Traitement d'un élément choisi.
 
+mod check;
 mod decrypt;
 mod doubts;
 
@@ -31,7 +32,7 @@ use crate::app::Action;
 use crate::options::Options;
 use crate::widgets::name;
 
-/// Nombre d'erreurs détaillées pour un même dossier.
+/// Nombre d'erreurs détaillées pour un même dossier supprimé.
 const SHOWN_ERRORS: usize = 5;
 
 /// Demande figée au lancement : l'interface peut changer pendant l'opération.
@@ -42,7 +43,7 @@ pub(super) struct Job {
     pub(super) password: Zeroizing<String>,
     pub(super) options: Options,
     pub(super) cancel: Cancel,
-    /// Fichiers réparés pendant le déchiffrement.
+    /// Fichiers abîmés, mais réparés pendant la lecture.
     pub(super) repaired: RefCell<Vec<String>>,
     /// Fichiers coûteux que l'utilisateur accepte d'ouvrir, à ce coût précis.
     pub(super) accepted: Vec<(PathBuf, HeavyFile)>,
@@ -63,6 +64,7 @@ impl Job {
                 self.decrypt_one(&self.path, &output, pb)?;
                 Ok(format!("Déchiffré : {}", name(&output)))
             }
+            Action::Check => self.check(pb),
             Action::Shred => self.shred(pb),
         }
     }

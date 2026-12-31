@@ -28,7 +28,7 @@ impl App {
                     ui.colored_label(SUCCESS, format!("✔  {message}"));
                 }
             });
-        ui_repaired(ui, &report.repaired);
+        ui_repaired(ui, &report.repaired, self.action);
         if report.skipped > 0 {
             let count = report.skipped;
             ui.label(format!("{count} élément(s) non traité(s)."));
@@ -48,12 +48,20 @@ impl App {
             ([message], _) => message.clone(),
             (_, Action::Encrypt) => format!("{} éléments chiffrés", messages.len()),
             (_, Action::Decrypt) => format!("{} éléments déchiffrés", messages.len()),
+            (_, Action::Check) => format!("{} éléments lisibles", messages.len()),
             (_, Action::Shred) => format!("{} éléments supprimés", messages.len()),
         };
+        // Un fichier abîmé ne doit pas passer pour un fichier en bon état.
+        let damaged = self.action == Action::Check && !report.repaired.is_empty();
+        let (icon, color) = if damaged {
+            ("⚠", ui.visuals().warn_fg_color)
+        } else {
+            ("✔", SUCCESS)
+        };
         ui.label(
-            egui::RichText::new(format!("✔  {title}"))
+            egui::RichText::new(format!("{icon}  {title}"))
                 .size(17.0)
-                .color(SUCCESS),
+                .color(color),
         );
         if messages.len() > 1 {
             egui::ScrollArea::vertical()
@@ -71,7 +79,7 @@ impl App {
             ui.add_space(6.0);
             ui.label(format!("Dans : {}", folder.display()));
         }
-        ui_repaired(ui, &report.repaired);
+        ui_repaired(ui, &report.repaired, self.action);
         if self.action == Action::Encrypt {
             ui.add_space(10.0);
             self.ui_generated(ui);
@@ -116,25 +124,44 @@ pub(super) fn ui_interrupted(ui: &mut egui::Ui, paths: &[PathBuf]) {
     ui.add_space(6.0);
 }
 
-/// Nombre de fichiers nommés à l'écran.
+/// Nombre de restes nommés à l'écran.
 const SHOWN_FILES: usize = 5;
 
+/// Nombre de fichiers abîmés nommés à l'écran.
+const SHOWN_DAMAGED: usize = 100;
+
 /// Prévient que des fichiers chiffrés étaient abîmés, même si tout est récupéré.
-fn ui_repaired(ui: &mut egui::Ui, files: &[String]) {
+fn ui_repaired(ui: &mut egui::Ui, files: &[String], action: Action) {
     if files.is_empty() {
         return;
     }
+    let (title, advice) = if action == Action::Check {
+        (
+            "⚠  Fichiers abîmés, mais encore réparables :",
+            "Le disque ou la clé USB est peut-être en train de s'user. Déchiffrez ces \
+             fichiers dès maintenant, puis chiffrez-les à nouveau sur un autre support.",
+        )
+    } else {
+        (
+            "⚠  Fichiers abîmés, mais récupérés sans perte :",
+            "Le disque ou la clé USB est peut-être en train de s'user. Faites une copie \
+             ailleurs, et chiffrez à nouveau ces fichiers.",
+        )
+    };
     ui.add_space(8.0);
-    warning(ui, "⚠  Fichiers abîmés, mais récupérés sans perte :");
-    for file in files.iter().take(SHOWN_FILES) {
-        ui.label(file);
-    }
-    let others = files.len().saturating_sub(SHOWN_FILES);
-    if others > 0 {
-        ui.label(format!("et {others} autres"));
-    }
-    ui.label(
-        "Le disque ou la clé USB est peut-être en train de s'user. Faites une copie \
-         ailleurs, et chiffrez à nouveau ces fichiers.",
-    );
+    warning(ui, title);
+    egui::ScrollArea::vertical()
+        .id_salt("fichiers abimes")
+        .max_height(110.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for file in files.iter().take(SHOWN_DAMAGED) {
+                ui.label(file);
+            }
+            let others = files.len().saturating_sub(SHOWN_DAMAGED);
+            if others > 0 {
+                ui.label(format!("et {others} autres"));
+            }
+        });
+    ui.label(advice);
 }

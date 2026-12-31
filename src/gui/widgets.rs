@@ -105,10 +105,12 @@ impl App {
             }
         });
         ui.add_space(10.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Que voulez-vous faire ?");
             ui.radio_value(&mut self.action, Action::Encrypt, "Chiffrer");
             ui.radio_value(&mut self.action, Action::Decrypt, "Déchiffrer");
+            ui.radio_value(&mut self.action, Action::Check, "Vérifier")
+                .on_hover_text("Contrôle qu'un fichier chiffré n'est pas abîmé.");
             ui.radio_value(&mut self.action, Action::Shred, "Supprimer");
         });
         ui.add_space(10.0);
@@ -121,7 +123,8 @@ impl App {
 
     /// Annonce le résultat, puis affiche le bouton ou ce qu'il manque.
     fn ui_launch(&mut self, ui: &mut egui::Ui) {
-        if self.action == Action::Decrypt && self.selection.is_mixed() {
+        let opening = matches!(self.action, Action::Decrypt | Action::Check);
+        if opening && self.selection.is_mixed() {
             warning(ui, "⚠  Certains éléments ne semblent pas chiffrés.");
         }
         if self.action != Action::Shred {
@@ -133,6 +136,7 @@ impl App {
         let label = match self.action {
             Action::Encrypt => "  Chiffrer  ",
             Action::Decrypt => "  Déchiffrer  ",
+            Action::Check => "  Vérifier  ",
             Action::Shred => "  Supprimer définitivement…  ",
         };
         let button = egui::Button::new(egui::RichText::new(label).size(17.0));
@@ -145,6 +149,9 @@ impl App {
     }
 
     fn announced_result(&self) -> String {
+        if self.action == Action::Check {
+            return "Tout est relu en mémoire : rien n'est écrit ni modifié.".into();
+        }
         let Some(source) = self.selection.single() else {
             return "Résultat : un par élément, à côté de l'original.".into();
         };
@@ -170,7 +177,7 @@ impl App {
                 Some("Saisissez le mot de passe une seconde fois.")
             }
             Action::Encrypt if !confirmed => Some("Les deux mots de passe sont différents."),
-            Action::Decrypt
+            Action::Decrypt | Action::Check
                 if self.selection.needs_keyfile() && self.options.keyfiles.is_empty() =>
             {
                 Some("Choisissez le fichier-clé utilisé au chiffrement.")

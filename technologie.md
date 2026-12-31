@@ -174,6 +174,13 @@ n'est jamais écrite en clair sur le disque.
 L'ordre des lectures, les fichiers temporaires, l'espace disque et la suppression sont
 décrits dans [protection-des-fichiers.md](protection-des-fichiers.md).
 
+### Vérification seule
+
+`check_integrity` (`src/pipeline/decrypt/check.rs`) partage le code du déchiffrement :
+authentification de tout le fichier, puis seconde lecture qui déchiffre, décompresse et
+parcourt l'archive en mémoire. Elle ne vérifie pas que les noms de fichiers d'une archive
+sont acceptés par le système.
+
 ### Publication
 
 Une sortie n'est annoncée comme réussie qu'une fois synchronisée : fichiers, dossiers, puis

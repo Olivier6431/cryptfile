@@ -47,19 +47,15 @@ impl App {
                 self.ui_shred_after(ui, "Supprimer les originaux une fois le résultat vérifié");
             }
             Action::Decrypt => {
-                if self.selection.needs_keyfile() {
-                    ui.strong(if self.selection.len() == 1 {
-                        "🔑  Ce fichier demande un fichier-clé"
-                    } else {
-                        "🔑  Au moins un fichier demande un fichier-clé"
-                    });
-                    self.ui_keyfiles(ui);
-                } else if self.selection.has_unknown() {
-                    // Dossier ou déni plausible : impossible de le savoir.
-                    ui.collapsing("J'ai utilisé un fichier-clé", |ui| self.ui_keyfiles(ui));
-                }
+                self.ui_needed_keyfiles(ui);
                 ui.add_space(4.0);
                 self.ui_shred_after(ui, "Supprimer les fichiers chiffrés une fois vérifiés");
+                if !self.heavy.is_empty() {
+                    self.ui_heavy(ui);
+                }
+            }
+            Action::Check => {
+                self.ui_needed_keyfiles(ui);
                 if !self.heavy.is_empty() {
                     self.ui_heavy(ui);
                 }
@@ -74,6 +70,21 @@ impl App {
                     "Sur un SSD, d'anciennes copies peuvent rester récupérables.",
                 );
             }
+        }
+    }
+
+    /// Fichiers-clés d'un fichier déjà chiffré.
+    fn ui_needed_keyfiles(&mut self, ui: &mut egui::Ui) {
+        if self.selection.needs_keyfile() {
+            ui.strong(if self.selection.len() == 1 {
+                "🔑  Ce fichier demande un fichier-clé"
+            } else {
+                "🔑  Au moins un fichier demande un fichier-clé"
+            });
+            self.ui_keyfiles(ui);
+        } else if self.selection.has_unknown() {
+            // Dossier ou déni plausible : impossible de le savoir.
+            ui.collapsing("J'ai utilisé un fichier-clé", |ui| self.ui_keyfiles(ui));
         }
     }
 
