@@ -1,232 +1,116 @@
 # CLAUDE.md
 
-- Usage et limites connues : @README.md
-- Algorithmes, dépendances, format et organisation du code : `technologie.md`, à
-  lire avant de toucher à `src/crypto`, `src/format` ou `src/pipeline`.
-- Attaques prises en compte ou non : `modele-de-menace.md`, à relire et mettre à
-  jour avant toute modification cryptographique.
+## Documents
 
-Mets à jour le document concerné dans le même changement que le code. Commentaires,
-messages et documentation en français ; identifiants en anglais.
+- @README.md : usage et limites connues.
+- `technologie.md` : algorithmes, format, organisation du code. À lire avant de
+  toucher à `src/crypto`, `src/format` ou `src/pipeline`.
+- `modele-de-menace.md` : attaques prises en compte. À relire et mettre à jour avant
+  toute modification cryptographique.
+- Mets à jour le document concerné dans le même changement que le code.
 
-## 300 lignes maximum par fichier
+## Objectif
 
-- S'applique au code et à la documentation, **tests compris**. Exclus :
+- Protéger les fichiers de l'utilisateur par un chiffrement par mot de passe solide.
+- Logiciel uniquement graphique : pas de ligne de commande sans demande explicite.
+- Renforce l'existant avant d'ajouter des fonctions.
+- N'empile pas les technologies : tout nouvel algorithme répond à un besoin démontré.
+
+## Code
+
+- Commentaires, messages et documentation en français ; identifiants en anglais.
+- 300 lignes maximum par fichier, documentation et tests compris. Exclus :
   `Cargo.lock` et les fichiers générés.
-- Découpe par responsabilité, jamais en morceaux arbitraires (`part1.rs`). Les
-  tests peuvent aller dans un sous-module (`decrypt/tests.rs`).
-- Ne compacte pas le code et ne supprime pas de tests pour tenir la limite.
-- Un découpage ne change pas le comportement : fais-le à part des autres
-  changements.
-
-## Objectif : protéger ses propres fichiers
-
-Logiciel uniquement graphique : ne recrée pas de ligne de commande sans demande
-explicite.
-
-La priorité est un chiffrement par mot de passe solide, pour les fichiers de
-l'utilisateur. Renforce l'existant avant d'ajouter des fonctions : vecteurs de
-test officiels, modèle de menace, cas d'erreur.
-
-N'empile pas les technologies : une brique bien maîtrisée vaut mieux que
-plusieurs. Tout nouvel algorithme doit répondre à un besoin démontré.
-
-### Plus tard, peut-être : partage par clé publique
-
-Ne commence pas ce travail sans demande explicite de l'utilisateur. Il faut aussi
-qu'une bibliothèque Rust hybride (X25519 + ML-KEM-768) ait été auditée de façon
-indépendante et que son format soit stabilisé. Au 31 décembre 2026, `ml-kem` et
-`x-wing` ne sont pas audités, et `age` utilise `ml-kem`.
-
-- Hybride obligatoire, jamais ML-KEM seul (position de l'ANSSI et du BSI).
-- Ne présente pas le projet comme post-quantique.
+  - Découpe par responsabilité, jamais en morceaux arbitraires (`part1.rs`).
+  - Ne compacte pas le code et ne supprime pas de tests pour tenir la limite.
+  - Fais le découpage à part, sans changer le comportement.
+- Rust idiomatique : Rust API Guidelines et Rust Style Guide.
+- Pas de `unwrap()`, `expect()` ni `unsafe` hors des tests, sauf raison écrite dans
+  le code.
+- Pas d'allocation ni de clonage inutile.
+- Documente les API publiques.
+- Teste chaque fonction, cas d'erreur compris.
+- Ne désactive un avertissement Clippy qu'avec une justification.
 
 ## Règles de sécurité
 
-- Pas de cryptographie maison : utilise des bibliothèques maintenues.
-- Les fichiers v2 restent déchiffrables. Tout changement de format incrémente la
-  version ; le déni plausible n'en a pas de lisible, donc essaie aussi l'ancien format.
-  Ne régénère pas `tests/fixtures/`, ajoutes-y un fichier par nouveau format.
-- Aléa : `OsRng`. Ne réutilise jamais un couple clé/nonce.
-- Secrets dans `Secret` ou `Zeroizing`, jamais dans un log ou une erreur.
-- Compare tags et hachages avec `subtle`.
-- Tout fichier lu est hostile : borne les tailles avant d'allouer, pas de `unwrap`
-  sur des données lues.
-- Ne supprime une source qu'une fois la sortie complète et synchronisée.
-- N'affaiblis pas les réglages Argon2id par défaut.
-- Chaque correction de sécurité vient avec un test qui échoue sans elle.
+- **Bibliothèques** : reconnues, maintenues et, si possible, auditées. Pas de
+  cryptographie maison, pas de primitive obsolète.
+- **Chiffrement** : toujours authentifié (AEAD). Ne combine pas d'algorithmes sans
+  justification documentée.
+- **Aléa** : `OsRng`. Ne réutilise jamais un couple clé/nonce.
+- **Secrets** : dans `Secret` ou `Zeroizing`. Jamais en dur, dans un log ou dans une
+  erreur.
+- **Canaux auxiliaires** : compare tags et hachages avec `subtle`, en temps constant.
+- **Fichiers lus** : tous hostiles. Borne les tailles avant d'allouer.
+- **Échec** : ne laisse rien d'incomplet et garde la source.
+- **Suppression** : seulement une fois la sortie complète et synchronisée.
+- **Argon2id** : n'affaiblis pas les réglages par défaut.
+- **Principes** : sécurité dès la conception et par défaut, défense en profondeur,
+  moindre privilège, algorithmes remplaçables. Rien ne repose sur le secret du code
+  (Kerckhoffs).
+- **Priorité** : la sécurité passe avant les performances.
+- **Corrections** : chacune vient avec un test qui échoue sans elle.
 
-## Référentiels de sécurité et normes cryptographiques
+## Format de fichier
 
-Le projet doit respecter les standards cryptographiques reconnus,
-les recommandations institutionnelles et les bonnes pratiques
-de sécurité logicielle.
+- Les fichiers v2 restent déchiffrables.
+- Tout changement de format incrémente la version.
+- Le déni plausible n'a pas de version lisible : essaie aussi l'ancien format.
+- Ne régénère pas `tests/fixtures/` : ajoutes-y un fichier par nouveau format.
 
-### Sources normatives et techniques
+## Avant une modification cryptographique
 
-Utiliser en priorité les publications officielles suivantes :
+1. Définis le besoin et mets à jour le modèle de menace.
+2. Consulte les normes, leur version en vigueur et les publications utiles.
+3. Vérifie les failles connues des dépendances.
+4. Documente le choix, ses risques et ses limites.
+5. Teste avec des vecteurs officiels, les cas limites et les erreurs.
+6. Demande une revue de sécurité si la modification est sensible.
 
-- NIST (National Institute of Standards and Technology)
-  https://csrc.nist.gov/
+## Références
 
-- ANSSI (Agence nationale de la sécurité des systèmes d'information)
-  https://cyber.gouv.fr/
+- **Normes** :
+  - AES : FIPS 197 ; AES-GCM : SP 800-38D
+  - ChaCha20-Poly1305 : RFC 8439
+  - Argon2 : RFC 9106 ; HKDF : RFC 5869
+  - SHA-2 : FIPS 180-4 ; SHA-3 : FIPS 202
+  - Clés : SP 800-57 ; aléa : SP 800-90
+  - Post-quantique : FIPS 203 (ML-KEM), 204 (ML-DSA), 205 (SLH-DSA)
+- **Organismes** : [NIST](https://csrc.nist.gov/), [ANSSI](https://cyber.gouv.fr/),
+  [IETF](https://www.rfc-editor.org/), [ENISA](https://www.enisa.europa.eu/),
+  [OWASP](https://owasp.org/).
+- **Rust** : [RustCrypto](https://github.com/RustCrypto),
+  [RustSec](https://rustsec.org/).
+- **Recherche** : [IACR](https://eprint.iacr.org/) ; Aumasson, Wong, Bernstein,
+  Pornin, Boneh, Green, Schneier. Elle complète les normes sans les remplacer.
 
-- IETF (Internet Engineering Task Force)
-  https://www.rfc-editor.org/
+## Honnêteté
 
-- ENISA (European Union Agency for Cybersecurity)
-  https://www.enisa.europa.eu/
+- N'invente jamais une référence, une norme, un résultat de test ou un audit.
+- Signale toute incertitude cryptographique au lieu d'improviser une solution.
+- Ne présente jamais le logiciel comme inviolable, certifié, audité ou
+  post-quantique sans preuve indépendante.
+- Un audit indépendant est nécessaire avant de protéger des données sensibles.
 
-- OWASP (Open Worldwide Application Security Project)
-  https://owasp.org/
+## Plus tard, peut-être : partage par clé publique
 
-- RustCrypto
-  https://github.com/RustCrypto
+- Ne commence pas sans demande explicite.
+- Attends une bibliothèque Rust hybride (X25519 + ML-KEM-768) auditée de façon
+  indépendante, au format stabilisé. Au 31 décembre 2026, `ml-kem` et `x-wing` ne
+  sont pas audités, et `age` utilise `ml-kem`.
+- Hybride obligatoire, jamais ML-KEM seul (position de l'ANSSI et du BSI).
 
-- RustSec
-  https://rustsec.org/
+## Avant de terminer une tâche
 
-### Experts et publications scientifiques
+- Lance ces commandes et corrige toutes les erreurs et tous les avertissements, ou
+  justifie l'exception :
 
-S'appuyer sur les travaux, publications et recherches des experts
-suivants pour approfondir les choix techniques et cryptographiques :
+  ```sh
+  cargo fmt --check
+  cargo clippy --all-targets --all-features -- -D warnings
+  cargo test
+  cargo audit
+  ```
 
-- Jean-Philippe Aumasson : cryptographie moderne et appliquée.
-- David Wong : cryptographie appliquée et sécurité des protocoles.
-- Daniel J. Bernstein : primitives cryptographiques et performances.
-- Thomas Pornin : implémentations sécurisées et temps constant.
-- Dan Boneh : fondements théoriques de la cryptographie.
-- Matthew Green : analyse des vulnérabilités cryptographiques.
-- Bruce Schneier : architecture et conception de systèmes sécurisés.
-
-Consulter également les publications scientifiques de l'IACR :
-https://eprint.iacr.org/
-
-Les publications scientifiques constituent des ressources techniques
-et pédagogiques. Elles ne remplacent pas les standards applicables.
-
-### Standards cryptographiques de référence
-
-Consulter notamment les standards suivants selon les besoins du projet :
-
-- FIPS 197 : AES.
-- NIST SP 800-38D : AES-GCM.
-- RFC 8439 : ChaCha20-Poly1305.
-- RFC 9106 : Argon2.
-- RFC 5869 : HKDF.
-- FIPS 180-4 : fonctions de hachage SHA-2.
-- FIPS 202 : SHA-3 et SHAKE.
-- FIPS 203 : ML-KEM (cryptographie post-quantique).
-- FIPS 204 : ML-DSA (signatures post-quantiques).
-- FIPS 205 : SLH-DSA (signatures post-quantiques).
-- NIST SP 800-57 : gestion des clés cryptographiques.
-- NIST SP 800-90 : génération de nombres aléatoires.
-
-Vérifier systématiquement la version, le statut et les éventuelles
-révisions de chaque standard avant son utilisation.
-
-### Règles cryptographiques impératives
-
-- Ne jamais inventer un algorithme cryptographique propriétaire.
-- Ne jamais réimplémenter une primitive cryptographique sans
-  nécessité démontrée et validation indépendante.
-- Privilégier les bibliothèques reconnues, maintenues et auditées.
-- Utiliser un générateur aléatoire cryptographiquement sécurisé.
-- Privilégier le chiffrement authentifié (AEAD).
-- Garantir une gestion sécurisée des clés, sels et nonces.
-- Respecter les exigences d'unicité des nonces propres à chaque
-  algorithme.
-- Ne jamais intégrer de clé secrète en dur dans le code.
-- Ne jamais enregistrer de données sensibles dans les journaux.
-- Effacer les secrets de la mémoire lorsque cela est possible.
-- Prévenir les attaques temporelles et par canaux auxiliaires.
-- Ne jamais utiliser de primitive cryptographique obsolète.
-- Ne jamais sacrifier la sécurité au profit des performances.
-- Ne jamais combiner des algorithmes sans justification
-  cryptographique documentée.
-- Ne jamais présenter un algorithme comme résistant aux attaques
-  quantiques sans fondement scientifique reconnu.
-
-### Validation des décisions cryptographiques
-
-Avant toute modification cryptographique :
-
-1. Identifier précisément le besoin de sécurité.
-2. Établir ou actualiser le modèle de menace.
-3. Consulter les standards officiels applicables.
-4. Vérifier les publications scientifiques pertinentes.
-5. Vérifier les vulnérabilités connues des dépendances.
-6. Justifier et documenter les choix techniques.
-7. Identifier les risques et les limites de l'implémentation.
-8. Ajouter des tests utilisant des vecteurs de référence officiels.
-9. Vérifier les cas limites et les comportements en cas d'erreur.
-10. Soumettre les modifications sensibles à une revue de sécurité.
-
-### Principes fondamentaux
-
-Le projet doit respecter les principes suivants :
-
-- Secure by Design : sécurité dès la conception.
-- Secure by Default : sécurité activée par défaut.
-- Defense in Depth : défense en profondeur.
-- Least Privilege : principe du moindre privilège.
-- Fail Secure : comportement sécurisé en cas d'échec.
-- Kerckhoffs's Principle : la sécurité ne doit pas dépendre
-  du secret de l'algorithme ou de son implémentation.
-- Crypto Agility : capacité à remplacer les primitives
-  cryptographiques sans compromettre la sécurité.
-
-### Transparence et assurance de sécurité
-
-Ne jamais inventer une référence scientifique, une norme,
-un résultat de test ou un rapport d'audit.
-
-En cas d'incertitude cryptographique, signaler explicitement
-le problème plutôt que de proposer une solution approximative.
-
-Ne jamais affirmer que le logiciel est inviolable, parfaitement
-sécurisé, certifié ou audité sans preuve indépendante.
-
-Toute décision cryptographique importante doit être traçable,
-documentée, reproductible et vérifiable.
-
-Un audit de sécurité indépendant doit être réalisé avant
-toute mise en production destinée à protéger des données sensibles.
-
-## Normes de développement Rust
-
-- Écrire du code Rust idiomatique, sécurisé, maintenable et performant.
-- Respecter les recommandations officielles Rust API Guidelines.
-- Respecter le guide de style officiel Rust (Rust Style Guide).
-- Éviter toute utilisation inutile de code `unsafe`.
-- Éviter les allocations mémoire et les clonages inutiles.
-- Privilégier une gestion explicite et robuste des erreurs.
-- Éviter l'utilisation de `unwrap()` et `expect()` dans le code
-  de production, sauf justification explicite.
-- Documenter toutes les API publiques.
-- Écrire des tests unitaires et d'intégration complets.
-- Ne jamais ignorer ou désactiver les avertissements de Clippy
-  sans justification.
-- Respecter les principes de sécurité dès la conception
-  (Secure by Design).
-
-## Vérifications obligatoires
-
-Avant de considérer une tâche comme terminée, exécuter
-systématiquement les commandes suivantes :
-
-```sh
-cargo fmt --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test
-cargo audit
-```
-
-Corriger toutes les erreurs et tous les avertissements détectés
-ou justifier explicitement les exceptions.
-
-Ne jamais considérer une tâche comme terminée tant que les
-vérifications obligatoires n'ont pas été validées.
-
-Essayer cryptfile uniquement sur des fichiers jetables.
+- Essaie cryptfile uniquement sur des fichiers jetables.
