@@ -11,6 +11,7 @@ mod generator;
 mod keyfiles;
 mod options;
 mod password;
+mod report;
 mod selection;
 mod widgets;
 mod worker;
