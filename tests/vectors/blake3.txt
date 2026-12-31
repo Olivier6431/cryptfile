@@ -1,0 +1,43 @@
+# BLAKE3 : hachage simple et avec clé.
+# BLAKE3-team/BLAKE3, commit 5598db50296f, test_vectors/test_vectors.json (32 premiers octets).
+# Entrée : octets 0, 1, ..., 250, 0, 1, ... sur `length` octets. Clé : "whats the Elvish word for friend".
+
+length = 0
+hash = af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262
+keyed_hash = 92b2b75604ed3c761f9d6f62392c8a9227ad0ea3f09573e783f1498a4ed60d26
+
+length = 1
+hash = 2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213
+keyed_hash = 6d7878dfff2f485635d39013278ae14f1454b8c0a3a2d34bc1ab38228a80c95b
+
+length = 64
+hash = 4eed7141ea4a5cd4b788606bd23f46e212af9cacebacdc7d1f4c6dc7f2511b98
+keyed_hash = ba8ced36f327700d213f120b1a207a3b8c04330528586f414d09f2f7d9ccb7e6
+
+length = 65
+hash = de1e5fa0be70df6d2be8fffd0e99ceaa8eb6e8c93a63f2d8d1c30ecb6b263dee
+keyed_hash = c0a4edefa2d2accb9277c371ac12fcdbb52988a86edc54f0716e1591b4326e72
+
+length = 1023
+hash = 10108970eeda3eb932baac1428c7a2163b0e924c9a9e25b35bba72b28f70bd11
+keyed_hash = c951ecdf03288d0fcc96ee3413563d8a6d3589547f2c2fb36d9786470f1b9d6e
+
+length = 1024
+hash = 42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7
+keyed_hash = 75c46f6f3d9eb4f55ecaaee480db732e6c2105546f1e675003687c31719c7ba4
+
+length = 1025
+hash = d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444
+keyed_hash = 357dc55de0c7e382c900fd6e320acc04146be01db6a8ce7210b7189bd664ea69
+
+length = 2049
+hash = 5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030
+keyed_hash = 9f29700902f7c86e514ddc4df1e3049f258b2472b6dd5267f61bf13983b78dd5
+
+length = 8193
+hash = bab6c09cb8ce8cf459261398d2e7aef35700bf488116ceb94a36d0f5f1b7bc3b
+keyed_hash = 954a2a75420c8d6547e3ba5b98d963e6fa6491addc8c023189cc519821b4a1f5
+
+length = 102400
+hash = bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085
+keyed_hash = 1c35d1a5811083fd7119f5d5d1ba027b4d01c0c6c49fb6ff2cf75393ea5db4a7

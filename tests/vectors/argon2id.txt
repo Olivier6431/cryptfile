@@ -1,0 +1,93 @@
+# Argon2id, version 0x13.
+# RFC 9106, section 5.3, et implémentation de référence phc-winner-argon2 (src/test.c).
+# Mémoire en Kio.
+
+source = RFC 9106, 5.3
+memory = 32
+passes = 3
+lanes = 4
+password = 0101010101010101010101010101010101010101010101010101010101010101
+salt = 02020202020202020202020202020202
+secret = 0303030303030303
+data = 040404040404040404040404
+tag = 0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659
+
+source = phc-winner-argon2, src/test.c
+memory = 65536
+passes = 2
+lanes = 1
+password = 70617373776f7264
+salt = 736f6d6573616c74
+secret = 
+data = 
+tag = 09316115d5cf24ed5a15a31a3ba326e5cf32edc24702987c02b6566f61913cf7
+
+source = phc-winner-argon2, src/test.c
+memory = 262144
+passes = 2
+lanes = 1
+password = 70617373776f7264
+salt = 736f6d6573616c74
+secret = 
+data = 
+tag = 78fe1ec91fb3aa5657d72e710854e4c3d9b9198c742f9616c2f085bed95b2e8c
+
+source = phc-winner-argon2, src/test.c
+memory = 256
+passes = 2
+lanes = 1
+password = 70617373776f7264
+salt = 736f6d6573616c74
+secret = 
+data = 
+tag = 9dfeb910e80bad0311fee20f9c0e2b12c17987b4cac90c2ef54d5b3021c68bfe
+
+source = phc-winner-argon2, src/test.c
+memory = 256
+passes = 2
+lanes = 2
+password = 70617373776f7264
+salt = 736f6d6573616c74
+secret = 
+data = 
+tag = 6d093c501fd5999645e0ea3bf620d7b8be7fd2db59c20d9fff9539da2bf57037
+
+source = phc-winner-argon2, src/test.c
+memory = 65536
+passes = 1
+lanes = 1
+password = 70617373776f7264
+salt = 736f6d6573616c74
+secret = 
+data = 
+tag = f6a5adc1ba723dddef9b5ac1d464e180fcd9dffc9d1cbf76cca2fed795d9ca98
+
+source = phc-winner-argon2, src/test.c
+memory = 65536
+passes = 4
+lanes = 1
+password = 70617373776f7264
+salt = 736f6d6573616c74
+secret = 
+data = 
+tag = 9025d48e68ef7395cca9079da4c4ec3affb3c8911fe4f86d1a2520856f63172c
+
+source = phc-winner-argon2, src/test.c
+memory = 65536
+passes = 2
+lanes = 1
+password = 646966666572656e7470617373776f7264
+salt = 736f6d6573616c74
+secret = 
+data = 
+tag = 0b84d652cf6b0c4beaef0dfe278ba6a80df6696281d7e0d2891b817d8c458fde
+
+source = phc-winner-argon2, src/test.c
+memory = 65536
+passes = 2
+lanes = 1
+password = 70617373776f7264
+salt = 6469666673616c74
+secret = 
+data = 
+tag = bdf32b05ccc42eb15d58fd19b1f856b113da1e9a5874fdcc544308565aa8141c

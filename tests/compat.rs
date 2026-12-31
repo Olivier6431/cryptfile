@@ -40,6 +40,40 @@ fn v2_files_still_open() {
     check("v2_vide.crypt", &config("", vec![]));
 }
 
+/// Un fichier par option, créés avec les bibliothèques de chiffrement
+/// antérieures à leur mise à jour (commit 0b39e9f).
+#[test]
+fn v2_options_still_open() {
+    let plain = config("motdepasse", vec![]);
+    check("v2_paranoid.crypt", &plain);
+    check("v2_reed_solomon.crypt", &plain);
+    check("v2_compressed.crypt", &plain);
+    check("v2_padded.crypt", &plain);
+
+    let (first, second) = (fixture("legacy.key"), fixture("second.key"));
+    check("v2_all.crypt", &config("motdepasse", vec![first.clone()]));
+    // Sans l'option d'ordre, les keyfiles se donnent dans n'importe quel ordre.
+    let both = config("motdepasse", vec![second.clone(), first.clone()]);
+    check("v2_keyfiles.crypt", &both);
+    check("v2_keyfiles_ordered.crypt", &both);
+
+    let swapped = config("motdepasse", vec![first, second]);
+    check("v2_keyfiles.crypt", &swapped);
+    let tmp = TempDir::new().unwrap();
+    let ordered = fixture("v2_keyfiles_ordered.crypt");
+    assert!(decrypt(&ordered, &tmp.path().join("out"), &swapped, None).is_err());
+}
+
+#[test]
+fn v2_archive_still_opens() {
+    let tmp = TempDir::new().unwrap();
+    let out = tmp.path().join("dossier");
+    let config = config("motdepasse", vec![]);
+    decrypt(&fixture("v2_archive.crypt"), &out, &config, None).unwrap();
+    assert_eq!(fs::read(out.join("a.txt")).unwrap(), EXPECTED);
+    assert_eq!(fs::read(out.join("sous/b.txt")).unwrap(), EXPECTED);
+}
+
 // Enveloppe déniable : chaque essai alloue 1 Gio (vrais réglages). Deux tests
 // seulement, pour aller plus vite en parallèle sans saturer la mémoire.
 
