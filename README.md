@@ -114,6 +114,12 @@ déchiffrement : son contenu est intact, mais le support s'use peut-être. Copie
 fichiers ailleurs et chiffrez-les à nouveau. Sans l'option « Résister aux petits
 dégâts », seul l'en-tête est réparable.
 
+### Fichier trop coûteux à ouvrir
+
+Un fichier piégé peut demander énormément de mémoire pour bloquer l'ordinateur.
+cryptfile refuse donc ceux qui demandent plus que ses propres réglages. S'il s'agit
+d'un de vos anciens fichiers, cochez la case qui apparaît pour l'ouvrir quand même.
+
 ### Rendre méconnaissable
 
 `rapport.pdf` devient `rapport.pdf.bin`. Donnez-lui ensuite un nom neutre. Comme

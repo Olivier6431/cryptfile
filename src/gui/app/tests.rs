@@ -3,6 +3,8 @@
 use std::path::Path;
 
 use super::*;
+use cryptfile::crypto::kdf::MAX_MEMORY_KIB;
+use cryptfile::format::header::Header;
 
 #[derive(Debug)]
 struct FakeFile(PathBuf);
@@ -236,4 +238,53 @@ fn elements_not_processed_after_a_cancellation_stay_selected() {
     assert_eq!(paths(&app), ["b", "c", "d"].map(Path::new));
     assert_eq!(*app.password, "secret");
     show_frame(&mut app, &[]);
+}
+
+/// Un fichier piégé est refusé avant de commencer, même au milieu d'un dossier.
+#[test]
+fn heavy_files_are_refused_until_the_user_agrees() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("d");
+    std::fs::create_dir(&dir).unwrap();
+    for file in ["a", "b", "0"] {
+        std::fs::write(dir.join(file), b"contenu").unwrap();
+    }
+    let mut app = App::default();
+    app.select(vec![dir.clone()]);
+    app.password = Zeroizing::new("motdepasse".into());
+    app.options.per_file = true;
+    app.options.shred_after = true;
+    assert!(launch_and_wait(&mut app).is_success());
+
+    let path = dir.join("b.crypt");
+    for file in [&dir.join("a.crypt"), &path] {
+        let bytes = std::fs::read(file).unwrap();
+        let mut header = Header::read_from(&mut &bytes[..]).unwrap();
+        let body = header.encoded_size();
+        header.argon2_mem_kib = MAX_MEMORY_KIB;
+        let mut forged = header.to_bytes_encoded().unwrap();
+        forged.extend_from_slice(&bytes[body..]);
+        std::fs::write(file, forged).unwrap();
+    }
+
+    for target in [&dir, &path] {
+        app.reset();
+        app.select(vec![target.clone()]);
+        app.action = Action::Decrypt;
+        app.password = Zeroizing::new("motdepasse".into());
+        let report = launch_and_wait(&mut app);
+        assert!(report.failed[0].contains("piégé"), "{:?}", report.failed);
+        // L'accord porte sur tout le dossier : chaque fichier est nommé.
+        let names = ["a.crypt : 4096 Mio", "b.crypt : 4096 Mio"];
+        let named = names.iter().all(|n| report.failed[0].contains(n));
+        assert_eq!(named, target == &dir, "{:?}", report.failed);
+        assert!(app.heavy && !app.options.allow_heavy);
+        assert!(!dir.join("0").exists(), "dossier traité à moitié");
+        show_frame(&mut app, &[]);
+    }
+
+    // L'accord ne s'étend pas aux fichiers ajoutés ensuite.
+    app.options.allow_heavy = true;
+    app.select(vec!["autre.crypt".into()]);
+    assert!(!app.heavy && !app.options.allow_heavy);
 }

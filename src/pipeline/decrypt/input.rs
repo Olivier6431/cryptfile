@@ -10,6 +10,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use super::{DecryptConfig, deniable};
+use crate::crypto::cost::{self, HeavyKdf};
 use crate::crypto::envelope::{CipherReader, OVERHEAD};
 use crate::format::header::{Flags, Header, MAGIC};
 
@@ -88,6 +89,17 @@ impl Read for Input {
 pub fn read_flags(path: &Path) -> Option<Flags> {
     let mut reader = BufReader::new(File::open(path).ok()?);
     Some(Header::read_from(&mut reader).ok()?.flags)
+}
+
+/// Refuse `path` si son en-tête demande un Argon2id plus coûteux que d'habitude.
+///
+/// Permet de contrôler tout un dossier avant de commencer. Un fichier non reconnu
+/// est accepté : [`super::decrypt`] refait le contrôle.
+pub fn ensure_usual_cost(path: &Path) -> Result<(), HeavyKdf> {
+    let header = File::open(path)
+        .ok()
+        .and_then(|file| Header::read_from(&mut BufReader::new(file)).ok());
+    header.map_or(Ok(()), |h| cost::ensure_usual(&h.kdf_params()))
 }
 
 /// Retranche un éventuel padding, dont la taille est écrite en fin de fichier.

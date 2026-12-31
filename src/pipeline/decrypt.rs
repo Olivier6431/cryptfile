@@ -24,14 +24,14 @@ use indicatif::ProgressBar;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::crypto::{kdf, keyfile};
+use crate::crypto::{cost, kdf, keyfile};
 use crate::format::header::{Flags, Header};
 use crate::pipeline::output;
 use crate::util::Cancel;
 
 use chunks::{PlainReader, Progress, authenticate_chunks};
 use input::Input;
-pub use input::read_flags;
+pub use input::{ensure_usual_cost, read_flags};
 
 // ─── Config publique ─────────────────────────────────────────────────────────
 
@@ -46,6 +46,9 @@ pub struct DecryptConfig {
     pub keyfile_ordered: bool,
     /// Remplace une sortie existante au lieu de la refuser.
     pub overwrite: bool,
+    /// Accepte un Argon2id plus coûteux que le mode paranoïaque, jusqu'aux bornes
+    /// absolues. À réserver aux fichiers dont l'origine est connue.
+    pub allow_heavy: bool,
     /// Permet d'arrêter l'opération.
     pub cancel: Cancel,
 }
@@ -139,6 +142,9 @@ pub(super) fn derive_subkeys(header: &Header, config: &DecryptConfig) -> Result<
     kdf_params
         .validate()
         .context("Paramètres KDF de l'en-tête hors limites : fichier corrompu ou forgé")?;
+    if !config.allow_heavy {
+        cost::ensure_usual(&kdf_params)?;
+    }
     let mut master_key = kdf::derive_master_key(&config.password, &header.argon2_salt, &kdf_params)
         .context("Dérivation Argon2id échouée")?;
 

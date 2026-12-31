@@ -97,8 +97,13 @@ est limitée, et l'[OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Passwo
 demande au moins 19 Mio et 2 passes. Le premier choix de la RFC, 2 Gio et 1 passe, utilise
 plus de mémoire que le mode standard.
 
-Les réglages lus dans un fichier sont bornés (4 Gio, 64 passes), pour limiter
-l'effet d'un fichier piégé.
+Les réglages sont lus dans l'en-tête avant toute authentification : un fichier piégé
+pourrait épuiser la mémoire. Au-delà du coût du mode paranoïaque (1 Gio, ou 8 Gio en
+mémoire × passes), le fichier est donc refusé avant ce calcul, sauf accord explicite.
+Avec le déni plausible, ouvrir l'enveloppe pour lire ces réglages utilise déjà 1 Gio.
+Dans un dossier, tous les fichiers refusés sont nommés avant de commencer. L'accord garde lisibles les fichiers de l'ancienne ligne de commande,
+qui permettait plus. Au-delà de 4 Gio ou 64 passes, le refus est définitif
+(`src/crypto/cost.rs`).
 
 ### Enveloppe du déni plausible
 

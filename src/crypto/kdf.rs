@@ -28,12 +28,13 @@ pub const PAR_ITERATIONS: u32 = 8;
 /// Parallélisme du mode paranoïaque.
 pub const PAR_PARALLELISM: u32 = 8;
 
-/// Bornes de validation des paramètres KDF.
+/// Bornes absolues des paramètres KDF. Au-delà du mode paranoïaque, un fichier
+/// n'est ouvert que sur demande : voir [`crate::crypto::cost`].
 ///
 /// Un en-tête forgé pourrait demander des Gio de mémoire ou des milliers de
 /// passes Argon2id et provoquer un déni de service au déchiffrement. Les mêmes
 /// bornes sont appliquées au chiffrement pour ne jamais produire un fichier
-/// que l'outil refuserait ensuite de lire.
+/// illisible.
 pub const MAX_MEMORY_KIB: u32 = 4 * 1024 * 1024; // 4 GiB
 /// Nombre maximal de passes accepté.
 pub const MAX_ITERATIONS: u32 = 64;

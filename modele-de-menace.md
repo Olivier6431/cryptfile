@@ -23,7 +23,7 @@ supposés connus de l'attaquant (principe de Kerckhoffs).
 | Essaie des mots de passe hors ligne | Coût d'Argon2id, sel propre à chaque fichier |
 | Connaît le mot de passe, pas le keyfile | La clé dépend aussi des keyfiles |
 | Modifie, tronque ou réordonne un fichier | Tag par bloc, numéro de bloc authentifié, MAC global |
-| Fait ouvrir un fichier piégé | Tailles et réglages Argon2id bornés, erreurs sans plantage |
+| Fait ouvrir un fichier piégé | Tailles bornées, Argon2id limité à 1 Gio sans accord explicite, erreurs sans plantage |
 | Lit l'espace libre du disque ou le fichier d'échange | Clés effacées et verrouillées en mémoire, au mieux |
 
 Un attaquant qui possède le fichier peut tester des mots de passe sans limite de
@@ -67,6 +67,7 @@ quel point le contenu se compresse.
 | Aucun audit indépendant | Nécessaire avant de protéger des données sensibles |
 | Sortie en clair incomplète après un arrêt brutal | Le programme ne peut plus la supprimer lui-même |
 | `reed-solomon` sans nouvelle version depuis 2018 | Il ne traite aucun secret, et l'AEAD contrôle son résultat. Le remplacer demande de garder le même encodage |
+| Un fichier piégé peut encore demander 1 Gio et quelques secondes de calcul | C'est le coût du mode paranoïaque et du déni plausible |
 | L'utilisateur peut baisser les réglages Argon2id | Choix explicite, jamais fait par défaut |
 | Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 31 décembre 2026 |
 | Fuzzing partiel | Le déni plausible, les fichiers de plusieurs blocs et les liens symboliques hors Windows ne sont pas couverts (voir `technologie.md`) |

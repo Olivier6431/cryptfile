@@ -136,3 +136,19 @@ fn keyfile_inside_the_source_is_refused() {
         assert_eq!(verify_encrypted(&dir, &enc, &cfg).is_ok(), accepted);
     }
 }
+
+/// Un fichier remplacé par un piège juste après sa création est refusé, mais un
+/// chiffrement volontairement coûteux reste vérifiable.
+#[test]
+fn heavy_kdf_is_refused_unless_encryption_asked_for_it() {
+    let tmp = TempDir::new().unwrap();
+    let (source, enc) = (tmp.path().join("a"), tmp.path().join("a.crypt"));
+    fs::write(&source, b"secret").unwrap();
+    let mut heavy = config(Flags::empty());
+    heavy.kdf_params.memory_kib = KdfParams::paranoid().memory_kib + 8;
+    encrypt(&source, &enc, &heavy, None).unwrap();
+
+    verify_encrypted(&source, &enc, &heavy).unwrap();
+    let error = verify_encrypted(&source, &enc, &config(Flags::empty())).unwrap_err();
+    assert!(error.is::<cost::HeavyKdf>(), "{error:#}");
+}

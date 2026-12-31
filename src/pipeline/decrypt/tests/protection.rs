@@ -161,6 +161,39 @@ fn deniable_envelope_requires_the_keyfiles() {
     }
 }
 
+/// Un fichier piégé ne doit pas pouvoir épuiser la mémoire.
+#[test]
+fn heavy_kdf_needs_an_explicit_choice() {
+    let tmp = TempDir::new().unwrap();
+    let (input, enc, dec) = (
+        tmp.path().join("plain"),
+        tmp.path().join("enc"),
+        tmp.path().join("dec"),
+    );
+    fs::write(&input, b"secret").unwrap();
+    let mut config = enc_cfg(Flags::empty());
+    config.kdf_params = KdfParams {
+        memory_kib: KdfParams::paranoid().memory_kib + 8,
+        iterations: 1,
+        parallelism: 1,
+    };
+    encrypt(&input, &enc, &config, None).unwrap();
+
+    let error = decrypt(&enc, &dec, &dec_cfg(), None).unwrap_err();
+    assert!(error.is::<cost::HeavyKdf>(), "{error:#}");
+    assert!(ensure_usual_cost(&enc).is_err());
+    assert!(ensure_usual_cost(&input).is_ok());
+    assert!(!dec.exists());
+
+    // Les fichiers de l'ancienne ligne de commande restent lisibles.
+    let config = DecryptConfig {
+        allow_heavy: true,
+        ..dec_cfg()
+    };
+    decrypt(&enc, &dec, &config, None).unwrap();
+    assert_eq!(fs::read(&dec).unwrap(), b"secret");
+}
+
 #[test]
 fn deniable_refuses_inner_kdf_stronger_than_envelope() {
     assert!(envelope::ensure_covers(&KdfParams::paranoid()).is_ok());

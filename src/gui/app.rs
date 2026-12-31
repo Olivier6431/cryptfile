@@ -38,6 +38,8 @@ pub(super) struct Outcome {
     pub(super) results: Vec<Result<String, String>>,
     /// Fichiers chiffrés abîmés, mais déchiffrés sans perte.
     pub(super) repaired: Vec<String>,
+    /// Un fichier a été refusé, car trop coûteux à ouvrir.
+    pub(super) heavy: bool,
 }
 
 /// Messages à afficher après une opération.
@@ -71,6 +73,8 @@ pub(super) struct App {
 
     pub(super) options: Options,
     pub(super) keyfile_error: Option<String>,
+    /// Un des fichiers choisis a été refusé, car trop coûteux à ouvrir.
+    pub(super) heavy: bool,
 
     // Générateur de mot de passe
     pub(super) gen_len: usize,
@@ -95,6 +99,7 @@ impl Default for App {
             show_password: false,
             options: Options::default(),
             keyfile_error: None,
+            heavy: false,
             gen_len: 20,
             gen_symbols: true,
             generated_password: None,
@@ -170,6 +175,9 @@ impl App {
             self.action = Action::Decrypt;
         }
         self.report = None;
+        // L'accord donné ne portait pas sur ces éléments.
+        self.heavy = false;
+        self.options.allow_heavy = false;
         // La confirmation affichée ne portait pas sur ces éléments.
         self.confirming = false;
     }
@@ -183,7 +191,12 @@ impl App {
     /// Enregistre les résultats. Les éléments en échec ou non traités
     /// restent choisis.
     fn finish(&mut self, outcome: Outcome) {
-        let Outcome { results, repaired } = outcome;
+        let Outcome {
+            results,
+            repaired,
+            heavy,
+        } = outcome;
+        self.heavy |= heavy;
         let mut report = Report {
             skipped: self.selection.len() - results.len(),
             repaired,

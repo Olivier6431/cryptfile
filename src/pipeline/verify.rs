@@ -16,6 +16,7 @@ use flate2::read::GzDecoder;
 
 use super::decrypt::{self, DecryptConfig, chunks::decrypt_chunks, input::Input};
 use super::encrypt::EncryptConfig;
+use crate::crypto::cost;
 use crate::format::header::Flags;
 use crate::util::Cancel;
 
@@ -58,6 +59,8 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
         keyfiles: config.keyfiles.clone(),
         keyfile_ordered: config.keyfile_ordered,
         overwrite: false,
+        // Seulement si le chiffrement l'a demandé : le fichier a pu être remplacé.
+        allow_heavy: cost::ensure_usual(&config.kdf_params).is_err(),
         cancel: cancel.clone(),
     };
 

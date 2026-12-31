@@ -18,6 +18,8 @@ pub(super) struct Options {
     pub(super) shred_after: bool,
     pub(super) keyfiles: Vec<PathBuf>,
     pub(super) keyfile_ordered: bool,
+    /// Déchiffrement : accepte un fichier anormalement coûteux.
+    pub(super) allow_heavy: bool,
 }
 
 /// Couleurs du thème : lisibles en clair comme en sombre.
@@ -62,6 +64,9 @@ impl App {
                     &mut self.options.shred_after,
                     "Supprimer les fichiers chiffrés ensuite",
                 );
+                if self.heavy {
+                    self.ui_heavy(ui);
+                }
             }
             Action::Shred => {
                 warning(
@@ -74,6 +79,30 @@ impl App {
                 );
             }
         }
+    }
+
+    /// Propose d'ouvrir quand même un fichier refusé pour son coût.
+    fn ui_heavy(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        // L'accord porte sur tous les éléments choisis, dossiers compris.
+        let (text, label) = if self.selection.len() == 1 && !self.selection.has_dir() {
+            (
+                "⚠  Si ce fichier ne vient pas de vous, ne l'ouvrez pas.",
+                "Je connais son origine : l'ouvrir quand même",
+            )
+        } else {
+            (
+                "⚠  Si un seul de ces fichiers ne vient pas de vous, ne continuez pas.",
+                "Je connais leur origine à tous : les ouvrir quand même",
+            )
+        };
+        warning(ui, text);
+        ui.checkbox(&mut self.options.allow_heavy, label);
+        hint(
+            ui,
+            "L'ordinateur peut ralentir fortement pendant plusieurs minutes, sans \
+             pouvoir annuler.",
+        );
     }
 
     fn ui_advanced(&mut self, ui: &mut egui::Ui) {

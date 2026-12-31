@@ -10,12 +10,13 @@ use std::thread;
 
 use indicatif::ProgressBar;
 
+use cryptfile::crypto::cost::HeavyKdf;
 use cryptfile::pipeline::output::{available_path, decrypted_path, encrypted_path, neutral_path};
 use cryptfile::util::Cancel;
 
 use crate::app::{Action, App, Outcome, Worker};
 use crate::options::Options;
-use job::Job;
+use job::{HeavyFiles, Job};
 
 impl App {
     pub(super) fn launch_worker(&mut self) {
@@ -41,6 +42,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let mut results = Vec::with_capacity(paths.len());
+            let mut heavy = false;
             // Un échec n'empêche pas de traiter les éléments suivants.
             for (i, path) in paths.into_iter().enumerate() {
                 if job.cancel.is_requested() {
@@ -49,11 +51,15 @@ impl App {
                 current2.store(i, Ordering::Relaxed);
                 pb2.set_position(0);
                 job.path = path;
-                results.push(job.run(&pb2).map_err(|e| job.message(&e)));
+                results.push(job.run(&pb2).map_err(|e| {
+                    heavy |= e.is::<HeavyKdf>() || e.is::<HeavyFiles>();
+                    job.message(&e)
+                }));
             }
             let _ = tx.send(Outcome {
                 results,
                 repaired: job.repaired.take(),
+                heavy,
             });
         });
 

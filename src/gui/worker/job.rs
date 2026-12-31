@@ -2,6 +2,8 @@
 
 mod decrypt;
 
+pub(super) use decrypt::HeavyFiles;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 

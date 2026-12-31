@@ -48,6 +48,7 @@ use rand::RngCore;
 use sha3::Sha3_256;
 use zeroize::Zeroizing;
 
+use crate::crypto::cost;
 use crate::crypto::kdf::{self, KdfParams, MasterKey};
 use crate::crypto::keyfile::KeyfileKey;
 use crate::crypto::secret::{Secret, with_clean_stack};
@@ -79,9 +80,8 @@ fn envelope_params() -> KdfParams {
 /// Refuse un fichier intérieur dont la dérivation coûte plus que l'enveloppe.
 pub fn ensure_covers(inner: &KdfParams) -> Result<()> {
     let max = KdfParams::paranoid();
-    let cost = |p: &KdfParams| u64::from(p.memory_kib) * u64::from(p.iterations);
     anyhow::ensure!(
-        inner.memory_kib <= max.memory_kib && cost(inner) <= cost(&max),
+        cost::ensure_usual(inner).is_ok(),
         "Avec le déni plausible, Argon2id est limité à {} Kio et {} passes",
         max.memory_kib,
         max.iterations
