@@ -83,9 +83,10 @@ ni modifier. Dans un dossier, chaque fichier `.crypt` est contrôlé. Le bilan e
 - **Intact** : tout se déchiffre.
 - **Abîmé, mais réparable** : tout se déchiffre encore. Déchiffrez-le sans attendre, puis
   chiffrez-le à nouveau sur un autre support.
-- **Illisible** : trop abîmé. Utilisez une sauvegarde.
-- **Vérification impossible** : mauvais mot de passe ou fichier inaccessible, par exemple.
-  Cela ne dit rien de l'état du fichier.
+- **Illisible** : trop abîmé, ou modifié. Utilisez une sauvegarde.
+- **Vérification impossible** : mauvais mot de passe, fichier inaccessible, modifié pendant
+  la lecture ou créé par une autre version de cryptfile, par exemple. Cela ne dit pas s'il
+  est abîmé.
 
 C'est utile de temps en temps pour vos sauvegardes, mais ne les remplace pas.
 

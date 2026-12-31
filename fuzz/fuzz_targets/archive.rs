@@ -11,7 +11,7 @@ use arbitrary::Arbitrary;
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::encrypt::encrypt_stream;
-use cryptfile::pipeline::{DecryptConfig, EncryptConfig, decrypt};
+use cryptfile::pipeline::{DecryptConfig, EncryptConfig, check_integrity, decrypt};
 use libfuzzer_sys::fuzz_target;
 use zeroize::Zeroizing;
 
@@ -117,7 +117,12 @@ fuzz_target!(|input: Input| {
         password: Zeroizing::new(b"fuzz".to_vec()),
         ..Default::default()
     };
-    let _ = decrypt(&file, &out, &config, None);
+    let checked = check_integrity(&file, &config, None);
+    assert!(!out.exists(), "la vérification a écrit");
+    // L'inverse est permis : le système peut refuser un nom ou un lien.
+    if decrypt(&file, &out, &config, None).is_ok() {
+        assert!(checked.is_ok(), "{checked:?}");
+    }
 
     assert_eq!(fs::read(&canary).unwrap(), b"intact", "canari modifié");
     let found: BTreeSet<_> = fs::read_dir(root)

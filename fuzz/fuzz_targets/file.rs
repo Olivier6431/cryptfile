@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use arbitrary::Arbitrary;
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::{Flags, Header};
-use cryptfile::pipeline::{DecryptConfig, EncryptConfig, decrypt, encrypt};
+use cryptfile::pipeline::{DecryptConfig, EncryptConfig, check_integrity, decrypt, encrypt};
 use libfuzzer_sys::fuzz_target;
 use zeroize::Zeroizing;
 
@@ -144,7 +144,16 @@ fuzz_target!(|input: Input| {
         ..Default::default()
     };
     let _ = fs::remove_file(&output);
-    match decrypt(&path, &output, &config, None) {
+    let checked = check_integrity(&path, &config, None);
+    assert!(!output.exists(), "la vérification a écrit");
+    let decrypted = decrypt(&path, &output, &config, None);
+    // Le verdict et le vrai déchiffrement doivent toujours être d'accord.
+    assert_eq!(
+        checked.is_ok(),
+        decrypted.is_ok(),
+        "{checked:?} / {decrypted:?}"
+    );
+    match decrypted {
         Ok(_) => {
             assert_eq!(fs::read(&output).unwrap(), seeds.plain);
             // Un en-tête modifié ne doit jamais être accepté.

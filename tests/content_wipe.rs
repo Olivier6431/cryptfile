@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::{DecryptConfig, EncryptConfig, decrypt, encrypt, encrypt_dir};
-use cryptfile::pipeline::{verify_decrypted, verify_encrypted};
+use cryptfile::pipeline::{check_integrity, verify_decrypted, verify_encrypted};
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 use zeroizing_alloc::ZeroAlloc;
@@ -109,6 +109,7 @@ fn work(root: &Path, flags: Flags) {
             encrypt(&source, &enc, &config, None).unwrap();
         }
         verify_encrypted(&source, &enc, &config).unwrap();
+        check_integrity(&enc, &decryption, None).unwrap();
         decrypt(&enc, &out, &decryption, None).unwrap();
         verify_decrypted(&out, &enc, &decryption).unwrap();
         fs::remove_file(&enc).unwrap();

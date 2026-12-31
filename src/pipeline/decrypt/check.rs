@@ -4,9 +4,10 @@
 //! tout déchiffrer. Le contenu en clair reste en mémoire, un bloc à la fois.
 
 use std::fmt;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use flate2::read::GzDecoder;
@@ -14,8 +15,8 @@ use indicatif::ProgressBar;
 
 use super::chunks::Progress;
 use super::input::{self, Input};
-use super::{DecryptConfig, Encrypted, derive_subkeys, read_header};
-use crate::format::header::Flags;
+use super::{Changed, DecryptConfig, Encrypted, derive_subkeys, read_header};
+use crate::format::header::{Flags, UnsupportedFormat};
 use crate::pipeline::archive;
 use crate::util::is_cancelled;
 
@@ -33,8 +34,8 @@ pub enum Integrity {
 
 /// Le fichier est reconnu, mais son contenu ne peut pas être restitué en entier.
 ///
-/// Un mot de passe refusé ou une erreur du disque n'en est pas la preuve, et ne donne
-/// donc pas cette erreur.
+/// Un mot de passe refusé, une erreur du système, un format inconnu ou un fichier modifié
+/// pendant la lecture n'en est pas la preuve, et ne donne donc pas cette erreur.
 #[derive(Debug)]
 pub struct Unreadable;
 
@@ -56,9 +57,39 @@ impl std::error::Error for Unreadable {}
 /// # Errors
 ///
 /// [`Unreadable`] si le fichier est trop abîmé. Échoue aussi, sans conclure sur son état,
-/// si le mot de passe ou un keyfile est faux, si le fichier est inaccessible ou trop
-/// coûteux à ouvrir, ou si l'opération est annulée.
+/// si le mot de passe ou un keyfile est faux, si le fichier est inaccessible, trop coûteux
+/// à ouvrir, d'un format inconnu ou modifié pendant la lecture, ou si l'opération est
+/// annulée.
 pub fn check_integrity(
+    path: &Path,
+    config: &DecryptConfig,
+    progress: Option<&ProgressBar>,
+) -> Result<Integrity> {
+    unless_changed(path, || check_once(path, config, progress))
+}
+
+/// Rend le verdict de `check`, sauf si le fichier `path` a été modifié ou remplacé
+/// entre-temps.
+fn unless_changed(path: &Path, check: impl FnOnce() -> Result<Integrity>) -> Result<Integrity> {
+    let inaccessible = || format!("Impossible d'ouvrir : {}", path.display());
+    let before = state(path).with_context(inaccessible)?;
+    let result = check();
+    if result.as_ref().is_err_and(is_cancelled) {
+        return result;
+    }
+    // Un autre programme l'écrivait peut-être : aucun verdict ne tient, même bon.
+    let after = state(path).with_context(inaccessible)?;
+    anyhow::ensure!(before == after, Changed);
+    result
+}
+
+/// Taille et date de modification du fichier qui porte ce nom.
+fn state(path: &Path) -> io::Result<(u64, Option<SystemTime>)> {
+    let metadata = fs::metadata(path)?;
+    Ok((metadata.len(), metadata.modified().ok()))
+}
+
+fn check_once(
     path: &Path,
     config: &DecryptConfig,
     progress: Option<&ProgressBar>,
@@ -110,7 +141,14 @@ fn read_content(mut plain: impl Read, flags: Flags) -> Result<()> {
 
 fn read_unpacked(mut content: impl Read, flags: Flags) -> Result<()> {
     if flags.contains(Flags::ARCHIVE) {
-        archive::check(&mut content)?;
+        archive::check(&mut content).map_err(|e| {
+            // Le détail peut citer un nom de fichier ou un morceau de contenu.
+            if is_conclusive(&e) {
+                anyhow::anyhow!("Archive invalide ou incomplète")
+            } else {
+                e
+            }
+        })?;
     }
     io::copy(&mut content, &mut io::sink()).context("Lecture du contenu")?;
     Ok(())
@@ -118,16 +156,30 @@ fn read_unpacked(mut content: impl Read, flags: Flags) -> Result<()> {
 
 /// Conclut que le fichier est illisible, sauf si l'erreur vient d'ailleurs.
 fn unreadable(error: anyhow::Error) -> anyhow::Error {
-    // Un code du système : lecture refusée, disque débranché ou défectueux.
-    let from_system = error.chain().any(|cause| {
-        cause
-            .downcast_ref::<io::Error>()
-            .is_some_and(|e| e.raw_os_error().is_some())
-    });
-    if from_system || is_cancelled(&error) {
-        return error;
+    if is_conclusive(&error) {
+        error.context(Unreadable)
+    } else {
+        error
     }
-    error.context(Unreadable)
+}
+
+/// Vrai si `error` vient du contenu lu, et de rien d'autre.
+fn is_conclusive(error: &anyhow::Error) -> bool {
+    !is_cancelled(error)
+        && error.chain().all(|cause| {
+            let Some(e) = cause.downcast_ref::<io::Error>() else {
+                return !cause.is::<Changed>() && !cause.is::<UnsupportedFormat>();
+            };
+            // Un code vient du système : accès refusé, disque débranché, mémoire épuisée.
+            e.raw_os_error().is_none()
+                && matches!(
+                    e.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::InvalidData
+                        | io::ErrorKind::InvalidInput
+                        | io::ErrorKind::Other
+                )
+        })
 }
 
 #[cfg(test)]

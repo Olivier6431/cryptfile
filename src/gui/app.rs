@@ -26,6 +26,8 @@ pub(super) enum Action {
 #[derive(Default, Clone)]
 pub(super) struct Report {
     pub(super) done: Vec<String>,
+    /// Messages de `done` qui signalent quand même un fichier abîmé.
+    pub(super) damaged: Vec<String>,
     pub(super) failed: Vec<String>,
     /// Fichiers chiffrés abîmés, mais déchiffrés sans perte.
     pub(super) repaired: Vec<String>,
@@ -155,10 +157,16 @@ impl App {
         let mut heavy = Vec::new();
         for (path, item) in self.selection.paths().zip(items) {
             results.push(item.result.as_ref().map(|_| ()).map_err(|_| ()));
+            let damaged = self.action == Action::Check && !item.repaired.is_empty();
             report.repaired.extend(item.repaired);
             heavy.extend(item.heavy);
             match item.result {
-                Ok(message) => report.done.push(message),
+                Ok(message) => {
+                    if damaged {
+                        report.damaged.push(message.clone());
+                    }
+                    report.done.push(message);
+                }
                 Err(failure) if alone => report.failed.push(failure.message),
                 Err(failure) => {
                     let message = format!("{} : {}", name(path), failure.message);

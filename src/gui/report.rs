@@ -25,7 +25,8 @@ impl App {
                     ui.colored_label(ERROR, format!("⚠  {message}"));
                 }
                 for message in &report.done {
-                    ui.colored_label(SUCCESS, format!("✔  {message}"));
+                    let (icon, color) = mark(ui, report.damaged.contains(message));
+                    ui.colored_label(color, format!("{icon}  {message}"));
                 }
             });
         ui_repaired(ui, &report.repaired, self.action);
@@ -51,13 +52,7 @@ impl App {
             (_, Action::Check) => format!("{} éléments lisibles", messages.len()),
             (_, Action::Shred) => format!("{} éléments supprimés", messages.len()),
         };
-        // Un fichier abîmé ne doit pas passer pour un fichier en bon état.
-        let damaged = self.action == Action::Check && !report.repaired.is_empty();
-        let (icon, color) = if damaged {
-            ("⚠", ui.visuals().warn_fg_color)
-        } else {
-            ("✔", SUCCESS)
-        };
+        let (icon, color) = mark(ui, !report.damaged.is_empty());
         ui.label(
             egui::RichText::new(format!("{icon}  {title}"))
                 .size(17.0)
@@ -95,6 +90,15 @@ impl App {
         if ui.button("Traiter d'autres fichiers").clicked() {
             self.reset();
         }
+    }
+}
+
+/// Un fichier abîmé ne doit pas passer pour un fichier en bon état.
+fn mark(ui: &egui::Ui, damaged: bool) -> (&'static str, egui::Color32) {
+    if damaged {
+        ("⚠", ui.visuals().warn_fg_color)
+    } else {
+        ("✔", SUCCESS)
     }
 }
 

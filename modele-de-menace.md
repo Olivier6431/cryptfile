@@ -78,7 +78,9 @@ piégé, mais n'écrit rien : le contenu en clair ne passe que par la mémoire.
   aussi répondre depuis son cache, sans relire le disque.
 - Un mot de passe refusé n'est jamais présenté comme un fichier abîmé, ni l'inverse.
   Quand les deux sont possibles (déni plausible), le message le dit.
-- Une panne de lecture du disque n'est pas présentée comme un fichier illisible.
+- Une panne de lecture, un format inconnu ou un fichier modifié pendant le contrôle n'est
+  pas présenté comme un fichier illisible.
+- Les messages d'erreur ne citent ni le contenu, ni les noms de fichiers d'une archive.
 
 ## Perte de données pendant une suppression automatique
 

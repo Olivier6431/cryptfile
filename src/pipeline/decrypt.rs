@@ -160,7 +160,7 @@ impl<'a> Encrypted<'a> {
         input.restart()?;
         let size = input.size();
         let (reread, ..) = read_header(input, size)?;
-        anyhow::ensure!(reread == *header, "Le fichier a changé pendant la lecture");
+        anyhow::ensure!(reread == *header, Changed);
         let second = Progress {
             start: chunks_len / 2,
             ..first
@@ -169,6 +169,18 @@ impl<'a> Encrypted<'a> {
         Ok((plain, repaired))
     }
 }
+
+/// Le fichier a été modifié ou remplacé pendant l'opération.
+#[derive(Debug)]
+struct Changed;
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Le fichier a changé pendant la lecture")
+    }
+}
+
+impl std::error::Error for Changed {}
 
 /// Taille minimale de la sortie, ou 0 si elle ne peut pas être prévue.
 fn least_output(header: &Header, chunks_len: u64) -> u64 {

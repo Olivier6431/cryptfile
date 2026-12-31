@@ -71,3 +71,19 @@ fn a_damaged_file_does_not_look_like_a_healthy_one() {
     assert!(shows(&mut app, "encore réparables"));
     assert!(shows(&mut app, "Déchiffrez ces"));
 }
+
+/// Même au milieu d'autres résultats, dont un échec.
+#[test]
+fn a_damaged_file_stands_out_among_others() {
+    let mut app = checking(&["a", "b", "c"]);
+    let mut outcome = outcome(vec![
+        Ok("Intact : a".into()),
+        Ok("Réparable : b".into()),
+        Err("illisible".into()),
+    ]);
+    outcome.items[1].repaired = vec!["b".into()];
+    app.finish(outcome);
+    assert!(shows(&mut app, "✔  Intact : a"));
+    assert!(shows(&mut app, "⚠  Réparable : b"));
+    assert!(shows(&mut app, "⚠  c : illisible"));
+}

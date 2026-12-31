@@ -1,3 +1,5 @@
+mod errors;
+
 use super::*;
 use std::fs;
 use std::path::PathBuf;
@@ -5,12 +7,10 @@ use std::path::PathBuf;
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
-use crate::crypto::cost::HeavyFile;
 use crate::crypto::kdf::KdfParams;
 use crate::format::header::Header;
 use crate::pipeline::encrypt::{EncryptConfig, encrypt, encrypt_dir, encrypt_stream};
 use crate::pipeline::{decrypt, limits::RestoreLimits};
-use crate::util::Cancel;
 
 fn enc_cfg(flags: Flags) -> EncryptConfig {
     EncryptConfig {
@@ -196,58 +196,6 @@ fn content_that_cannot_be_restored_is_unreadable() {
         read_content(&gzip[..gzip.len() - 1], flags).unwrap_err();
         read_content(&b"pas un gzip"[..], flags).unwrap_err();
     }
-}
-
-#[test]
-fn other_failures_say_nothing_about_the_file() {
-    let sample = Sample::new(Flags::empty(), false);
-    let fails = |config: &DecryptConfig, path: &Path| {
-        let error = check_integrity(path, config, None).unwrap_err();
-        assert!(!error.is::<Unreadable>(), "{error:#}");
-        error
-    };
-    let wrong = DecryptConfig {
-        password: Zeroizing::new(b"autre".to_vec()),
-        ..Default::default()
-    };
-    assert!(
-        fails(&wrong, &sample.enc)
-            .to_string()
-            .contains("Mot de passe")
-    );
-    fails(&dec_cfg(), &sample.tmp.path().join("absent"));
-    fails(&dec_cfg(), &sample.tmp.path().join("d").join("b"));
-
-    let cancel = Cancel::default();
-    cancel.request();
-    let cancelled = DecryptConfig {
-        cancel,
-        ..dec_cfg()
-    };
-    assert!(is_cancelled(&fails(&cancelled, &sample.enc)));
-
-    // Une panne du disque, même cachée par une autre erreur.
-    let disk = || io::Error::from_raw_os_error(5);
-    for error in [
-        anyhow::Error::new(disk()).context("Lecture"),
-        io::Error::other(anyhow::Error::new(disk()).context("Lecture")).into(),
-    ] {
-        assert!(!unreadable(error).is::<Unreadable>());
-    }
-    assert!(unreadable(io::Error::from(io::ErrorKind::UnexpectedEof).into()).is::<Unreadable>());
-}
-
-#[test]
-fn costly_file_is_refused_before_any_calculation() {
-    let sample = Sample::new(Flags::empty(), false);
-    let bytes = fs::read(&sample.enc).unwrap();
-    let mut header = Header::read_from(&mut &bytes[..]).unwrap();
-    header.argon2_mem_kib = 2 * 1024 * 1024;
-    let mut forged = header.to_bytes_encoded().unwrap();
-    forged.extend_from_slice(&bytes[sample.header_len()..]);
-    fs::write(&sample.enc, forged).unwrap();
-    let error = sample.check().unwrap_err();
-    assert!(error.is::<HeavyFile>() && !error.is::<Unreadable>());
 }
 
 /// Le disque n'est pas sollicité : ses limites d'écriture ne comptent pas.

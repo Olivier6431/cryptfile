@@ -178,8 +178,15 @@ décrits dans [protection-des-fichiers.md](protection-des-fichiers.md).
 
 `check_integrity` (`src/pipeline/decrypt/check.rs`) partage le code du déchiffrement :
 authentification de tout le fichier, puis seconde lecture qui déchiffre, décompresse et
-parcourt l'archive en mémoire. Elle ne vérifie pas que les noms de fichiers d'une archive
-sont acceptés par le système.
+parcourt l'archive en mémoire. « Intact » couvre :
+- l'en-tête et tous les blocs, authentifiés deux fois (MAC global) ;
+- le déchiffrement de chaque bloc et son tag AEAD ;
+- la décompression jusqu'au bout, somme de contrôle gzip comprise ;
+- la structure de l'archive, élément par élément, jusqu'à la fin des données.
+
+Le remplissage (Padmé), et les noms ou liens refusés à l'extraction, ne sont pas couverts.
+Seule une erreur du contenu donne « illisible ». Une erreur du système, une version inconnue,
+un fichier modifié entre-temps, un mot de passe refusé ou une annulation n'y suffisent pas.
 
 ### Publication
 

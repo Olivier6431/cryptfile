@@ -43,6 +43,18 @@ mod parse;
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
+/// Fichier créé par une autre version de cryptfile. Il n'est pas forcément abîmé.
+#[derive(Debug)]
+pub struct UnsupportedFormat(pub(crate) String);
+
+impl std::fmt::Display for UnsupportedFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for UnsupportedFormat {}
+
 /// Identifiant placé au début de chaque fichier.
 pub const MAGIC: [u8; 9] = *b"CRYPTFIL\x00";
 /// v2 : l'en-tête complet est couvert par le MAC global keyed (BLAKE3).

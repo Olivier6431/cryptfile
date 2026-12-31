@@ -5,7 +5,9 @@ use std::io::{Cursor, Read};
 use anyhow::{Context, Result};
 use subtle::ConstantTimeEq;
 
-use super::{BASE_HEADER_SIZE, CURRENT_VERSION, Flags, Header, MAGIC, MAX_COMMENT_LEN};
+use super::{
+    BASE_HEADER_SIZE, CURRENT_VERSION, Flags, Header, MAGIC, MAX_COMMENT_LEN, UnsupportedFormat,
+};
 use crate::format::ecc;
 
 impl Header {
@@ -39,14 +41,12 @@ impl Header {
 
         // Version
         let version = read_u16_le(&mut cursor).context("Lecture version")?;
-        if version != CURRENT_VERSION {
-            anyhow::bail!("Version non supportée : {version} (attendu {CURRENT_VERSION})");
-        }
+        ensure_known_version(version)?;
 
         // Flags
         let flags_raw = read_u32_le(&mut cursor).context("Lecture flags")?;
         let flags = Flags::from_bits(flags_raw)
-            .ok_or_else(|| anyhow::anyhow!("Flags inconnus : 0x{flags_raw:08X}"))?;
+            .ok_or_else(|| UnsupportedFormat(format!("Flags inconnus : 0x{flags_raw:08X}")))?;
 
         // Commentaire
         let raw_len = read_u32_le(&mut cursor).context("Lecture comment_len")?;
@@ -133,6 +133,9 @@ impl Header {
         if !raw0.starts_with(&MAGIC) {
             anyhow::bail!("Pas un fichier cryptfile : magic invalide");
         }
+        // Avant le reste : une autre version peut être organisée autrement.
+        let version = raw0.get(MAGIC.len()..).and_then(<[u8]>::first_chunk);
+        ensure_known_version(u16::from_le_bytes(*version.context("Lecture version")?))?;
         let raw_len = raw0
             .get(COMMENT_LEN_OFFSET..)
             .and_then(|bytes| bytes.first_chunk::<4>())
@@ -165,6 +168,15 @@ impl Header {
 
 /// Position de `comment_len`, après le magic, la version et les flags.
 const COMMENT_LEN_OFFSET: usize = MAGIC.len() + 2 + 4;
+
+fn ensure_known_version(version: u16) -> Result<(), UnsupportedFormat> {
+    if version == CURRENT_VERSION {
+        return Ok(());
+    }
+    Err(UnsupportedFormat(format!(
+        "Version non supportée : {version} (attendu {CURRENT_VERSION})"
+    )))
+}
 
 /// Refuse une longueur de commentaire excessive, avant toute allocation.
 fn checked_comment_len(raw: u32) -> Result<usize> {
