@@ -21,11 +21,11 @@ pub(super) struct Options {
 }
 
 /// Couleurs du thème : lisibles en clair comme en sombre.
-fn warning(ui: &mut egui::Ui, text: &str) {
+pub(super) fn warning(ui: &mut egui::Ui, text: &str) {
     ui.colored_label(ui.visuals().warn_fg_color, text);
 }
 
-fn hint(ui: &mut egui::Ui, text: &str) {
+pub(super) fn hint(ui: &mut egui::Ui, text: &str) {
     ui.weak(text);
 }
 
@@ -96,64 +96,5 @@ impl App {
                 "⚠  Sans le mot de passe, le contenu sera irrécupérable.",
             );
         }
-    }
-
-    pub(super) fn ui_keyfiles(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label("Keyfiles (facultatif) :");
-            let label = if self.adding_keyfiles {
-                "Annuler"
-            } else {
-                "➕  Ajouter"
-            };
-            if ui.button(label).clicked() {
-                self.adding_keyfiles = !self.adding_keyfiles;
-            }
-        });
-        if self.adding_keyfiles {
-            hint(ui, "Glissez le keyfile dans la fenêtre.");
-        }
-
-        let mut removed = None;
-        for (i, keyfile) in self.options.keyfiles.iter().enumerate() {
-            ui.horizontal(|ui| {
-                let name = keyfile.file_name().unwrap_or_default().to_string_lossy();
-                ui.label(format!("{}.  {name}", i + 1))
-                    .on_hover_text(keyfile.display().to_string());
-                if ui.small_button("Retirer").clicked() {
-                    removed = Some(i);
-                }
-            });
-        }
-        if let Some(i) = removed {
-            self.options.keyfiles.remove(i);
-        }
-
-        let several = self.options.keyfiles.len() > 1;
-        match self.action {
-            Action::Encrypt if !self.options.keyfiles.is_empty() => {
-                if several {
-                    ui.checkbox(
-                        &mut self.options.keyfile_ordered,
-                        "L'ordre des keyfiles compte",
-                    );
-                }
-                warning(ui, "⚠  Un keyfile perdu rend le fichier irrécupérable.");
-            }
-            Action::Decrypt if several => {
-                hint(ui, "Gardez l'ordre utilisé au chiffrement, s'il comptait.");
-            }
-            _ => {}
-        }
-    }
-
-    /// Ajoute les fichiers déposés aux keyfiles, sans doublon ni dossier.
-    pub(super) fn add_keyfiles(&mut self, paths: Vec<PathBuf>) {
-        for path in paths {
-            if !path.is_dir() && !self.options.keyfiles.contains(&path) {
-                self.options.keyfiles.push(path);
-            }
-        }
-        self.adding_keyfiles = false;
     }
 }

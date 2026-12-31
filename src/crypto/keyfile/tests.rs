@@ -121,3 +121,26 @@ fn empty_keyfile_returns_error() {
     let f = make_tempfile(b"");
     assert!(hash_keyfiles_ordered(&[f.path()]).is_err());
 }
+
+#[test]
+fn generated_keyfiles_are_random_and_usable() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let a = generate_keyfile(tmp.path()).unwrap();
+    let b = generate_keyfile(tmp.path()).unwrap();
+    let content = std::fs::read(&a).unwrap();
+    assert_eq!(content.len(), GENERATED_LEN);
+    assert_ne!(content, [0u8; GENERATED_LEN]);
+    assert_ne!(content, std::fs::read(&b).unwrap());
+    assert!(!hash_keyfiles_unordered(&[a, b]).unwrap().is_zero());
+    assert!(generate_keyfile(&tmp.path().join("absent")).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn generated_keyfile_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = generate_keyfile(tmp.path()).unwrap();
+    let mode = std::fs::metadata(path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}

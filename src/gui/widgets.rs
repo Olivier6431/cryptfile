@@ -30,8 +30,8 @@ impl App {
         );
 
         let (text, color) = match &self.file {
-            Some(_) if self.adding_keyfiles => (
-                "🔑   Glissez le keyfile ici".to_owned(),
+            _ if let Some(drop) = self.keyfile_drop => (
+                format!("🔑   {}", drop.instruction()),
                 egui::Color32::from_rgb(255, 180, 50),
             ),
             Some(p) => {
@@ -59,12 +59,16 @@ impl App {
 
     pub(super) fn ui_controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Action
+        let previous = self.action;
         ui.horizontal(|ui| {
             ui.label("Action :");
             ui.radio_value(&mut self.action, Action::Encrypt, "Chiffrer");
             ui.radio_value(&mut self.action, Action::Decrypt, "Déchiffrer");
             ui.radio_value(&mut self.action, Action::Shred, "Supprimer");
         });
+        if self.action != previous {
+            self.keyfile_drop = None;
+        }
         ui.add_space(8.0);
 
         // Mot de passe (pas nécessaire pour la suppression)
@@ -155,7 +159,7 @@ impl App {
             ui.add_space(10.0);
             match s {
                 Ok(msg) => {
-                    ui.colored_label(egui::Color32::from_rgb(100, 220, 100), msg);
+                    ui.colored_label(egui::Color32::from_rgb(40, 150, 70), msg);
                 }
                 Err(msg) => {
                     ui.colored_label(egui::Color32::from_rgb(255, 90, 90), msg);

@@ -16,10 +16,11 @@
 //!   symptôme d'erreur d'utilisation).
 
 use anyhow::{Context, Result};
+use rand::RngCore;
 use sha3::{Digest, Sha3_256};
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 use crate::crypto::secret::{Secret, with_clean_stack};
@@ -32,6 +33,38 @@ impl KeyfileKey {
     pub fn is_zero(&self) -> bool {
         self.0.iter().all(|&b| b == 0)
     }
+}
+
+// ─── Création ────────────────────────────────────────────────────────────────
+
+/// Taille d'un keyfile créé par [`generate_keyfile`] : 256 bits d'aléa.
+pub const GENERATED_LEN: usize = 32;
+
+/// Crée dans `dir` un keyfile aléatoire et retourne son chemin.
+///
+/// Ne remplace jamais un fichier existant. Le fichier est synchronisé sur le
+/// disque avant le retour : le perdre rendrait les données irrécupérables.
+pub fn generate_keyfile(dir: &Path) -> Result<PathBuf> {
+    let mut content = Zeroizing::new([0u8; GENERATED_LEN]);
+    let mut suffix = [0u8; 4];
+    rand::rngs::OsRng.fill_bytes(&mut content[..]);
+    // Tiré à part : le nom ne révèle rien du contenu.
+    rand::rngs::OsRng.fill_bytes(&mut suffix);
+    let path = dir.join(format!("keyfile-{:08x}.key", u32::from_le_bytes(suffix)));
+
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options
+        .open(&path)
+        .with_context(|| format!("Création du keyfile : {}", path.display()))?;
+    if let Err(e) = file.write_all(&content[..]).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(&path); // Le nôtre, incomplet.
+        return Err(e).with_context(|| format!("Écriture du keyfile : {}", path.display()));
+    }
+    Ok(path)
 }
 
 // ─── Hashing ─────────────────────────────────────────────────────────────────

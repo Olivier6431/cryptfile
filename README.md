@@ -83,6 +83,13 @@ irréversible, et peu efficace sur SSD : voir les [limites connues](#limites-con
 Au déchiffrement, tout est détecté automatiquement, sauf les keyfiles, à fournir.
 Toute suppression demande une confirmation et ne remplace pas une sauvegarde.
 
+### Créer un keyfile
+
+Au chiffrement, cliquez sur **Créer**, puis glissez le dossier où l'enregistrer, sur
+une clé USB par exemple. cryptfile y crée un fichier de 32 octets aléatoires, nommé
+`keyfile-….key`, et l'utilise pour ce chiffrement. **Faites-en une copie** : sans lui,
+le fichier chiffré est irrécupérable, même avec le mot de passe.
+
 ### Déni plausible
 
 `rapport.pdf` devient `rapport.pdf.bin`. Donnez-lui ensuite un nom neutre. Comme

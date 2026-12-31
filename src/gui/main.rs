@@ -8,6 +8,7 @@
 mod app;
 mod confirm;
 mod generator;
+mod keyfiles;
 mod options;
 mod widgets;
 mod worker;

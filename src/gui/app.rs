@@ -9,6 +9,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use cryptfile::pipeline::output::is_encrypted;
 
+use crate::keyfiles::KeyfileDrop;
 use crate::options::Options;
 
 #[derive(Default, PartialEq, Clone, Copy)]
@@ -37,8 +38,8 @@ pub(super) struct App {
     pub(super) show_password: bool,
 
     pub(super) options: Options,
-    /// Le prochain fichier déposé est un keyfile.
-    pub(super) adding_keyfiles: bool,
+    /// Le prochain élément déposé concerne les keyfiles.
+    pub(super) keyfile_drop: Option<KeyfileDrop>,
 
     // Générateur de mot de passe
     pub(super) gen_len: usize,
@@ -62,7 +63,7 @@ impl Default for App {
             password_confirm: Zeroizing::default(),
             show_password: false,
             options: Options::default(),
-            adding_keyfiles: false,
+            keyfile_drop: None,
             gen_len: 20,
             gen_symbols: true,
             generated_password: None,
@@ -101,8 +102,10 @@ impl App {
             let files = i.raw.dropped_files.iter();
             files.map(|f| f.path().to_path_buf()).collect()
         });
-        if self.adding_keyfiles && !dropped.is_empty() {
-            self.add_keyfiles(dropped);
+        if let Some(drop) = self.keyfile_drop
+            && !dropped.is_empty()
+        {
+            self.drop_keyfiles(drop, dropped);
         } else if let Some(path) = dropped.into_iter().next() {
             self.select(path);
         }
@@ -209,14 +212,14 @@ mod tests {
         let mut app = App {
             file: Some("a.txt".into()),
             password: Zeroizing::new("secret".into()),
-            adding_keyfiles: true,
+            keyfile_drop: Some(KeyfileDrop::Add),
             ..Default::default()
         };
         show_frame(&mut app, Some("cle"));
         assert_eq!(app.file.as_deref(), Some(Path::new("a.txt")));
         assert_eq!(app.options.keyfiles, [Path::new("cle")]);
         assert_eq!(*app.password, "secret");
-        assert!(!app.adding_keyfiles);
+        assert!(app.keyfile_drop.is_none());
     }
 
     #[test]

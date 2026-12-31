@@ -79,6 +79,9 @@ Chiffrer deux fois le même fichier donne donc deux résultats différents.
   d'Argon2id, puis tout passe par HKDF. Sans l'un des deux secrets, la clé reste
   inconnue. C'est un assemblage propre à cryptfile, **à faire relire en priorité
   lors d'un audit**.
+- **Keyfiles créés par cryptfile** : 32 octets tirés avec `OsRng`, soit 256 bits, la
+  taille des clés. N'importe quel autre fichier convient aussi, s'il ne change jamais
+  et n'est pas public.
 - **ANSSI et BSI** : le guide du BSI (TR-02102-1, 2026) ne cite ni ChaCha20 ni
   X25519. cryptfile ne peut donc pas s'en réclamer.
 

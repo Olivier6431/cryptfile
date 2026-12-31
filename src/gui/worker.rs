@@ -68,7 +68,7 @@ impl Job {
             Action::Decrypt => {
                 pb.set_length(file_size(&self.path));
                 let output = self.decrypt_one(&self.path, pb)?;
-                Ok(format!("✓  Déchiffré → {}", name(&output)))
+                Ok(format!("✔  Déchiffré → {}", name(&output)))
             }
             Action::Shred => self.shred(pb),
         }
@@ -134,7 +134,7 @@ impl Job {
                 secure_delete(path)?;
             }
         }
-        Ok(format!("✓  Chiffré → {}", name(&output)))
+        Ok(format!("✔  Chiffré → {}", name(&output)))
     }
 
     /// Chiffre chaque fichier du dossier séparément, sur place.
@@ -160,7 +160,7 @@ impl Job {
         }
         let folder = name(&self.path);
         Ok(format!(
-            "✓  {} fichier(s) chiffré(s) dans {folder}",
+            "✔  {} fichier(s) chiffré(s) dans {folder}",
             files.len()
         ))
     }
@@ -203,7 +203,7 @@ impl Job {
         }
         let folder = name(&self.path);
         Ok(format!(
-            "✓  {} fichier(s) déchiffré(s) dans {folder}",
+            "✔  {} fichier(s) déchiffré(s) dans {folder}",
             files.len()
         ))
     }
@@ -213,7 +213,7 @@ impl Job {
         if !self.path.is_dir() {
             pb.set_length(file_size(&self.path));
             secure_delete_with_progress(&self.path, Some(pb))?;
-            return Ok(format!("✓  Supprimé définitivement : {name}"));
+            return Ok(format!("✔  Supprimé définitivement : {name}"));
         }
         let files = list_files(&self.path)?;
         pb.set_length(files.len().max(1) as u64);
@@ -222,7 +222,7 @@ impl Job {
             pb.inc(1);
         }
         Ok(format!(
-            "✓  {} fichier(s) supprimé(s) définitivement dans {name}",
+            "✔  {} fichier(s) supprimé(s) définitivement dans {name}",
             files.len()
         ))
     }
