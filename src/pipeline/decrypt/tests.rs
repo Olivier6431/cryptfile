@@ -1,11 +1,13 @@
 mod corruption;
 mod protection;
+mod restore;
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::BufReader;
 
 use super::*;
 use crate::crypto::kdf::KdfParams;
-use crate::format::header::Flags;
+use crate::format::header::{Flags, MAGIC};
 use crate::pipeline::encrypt::{EncryptConfig, encrypt};
 use tempfile::TempDir;
 

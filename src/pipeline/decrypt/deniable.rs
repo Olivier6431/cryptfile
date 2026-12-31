@@ -1,24 +1,22 @@
 //! Ouverture d'une enveloppe déniable (voir `crypto::envelope`).
 
-use std::io::{Cursor, Read};
+use std::io::Read;
 
 use anyhow::{Context, Result};
+use chacha20::XChaCha20;
 
 use super::DecryptConfig;
-use crate::crypto::envelope::{self, CipherReader, NONCE_LEN, OVERHEAD, SALT_LEN};
+use crate::crypto::envelope::{self, NONCE_LEN, OVERHEAD, SALT_LEN};
 use crate::crypto::keyfile::{self, KeyfileKey};
 use crate::format::ecc;
 use crate::format::header::MAGIC;
 
-/// Flux intérieur déchiffré : premier bloc déjà lu, puis suite de la source.
-type InnerReader<R> = CipherReader<std::io::Chain<Cursor<[u8; ecc::ENCODED_BYTES]>, R>>;
-
-/// Ouvre l'enveloppe et retourne le flux cryptfile intérieur et sa taille.
-pub(super) fn open<R: Read>(
-    mut source: R,
+/// Cherche le cipher qui ouvre l'enveloppe lue au début de `source`.
+pub(super) fn open(
+    mut source: impl Read,
     input_size: u64,
     config: &DecryptConfig,
-) -> Result<(InnerReader<R>, u64)> {
+) -> Result<Box<XChaCha20>> {
     anyhow::ensure!(
         input_size > OVERHEAD + ecc::ENCODED_BYTES as u64,
         "Pas un fichier cryptfile (magic absent) et trop court pour une enveloppe déniable"
@@ -37,7 +35,7 @@ pub(super) fn open<R: Read>(
         .context("Lecture du premier bloc")?;
 
     let keyfile_keys = keyfile_candidates(config)?;
-    let cipher = envelope::open(
+    envelope::open(
         &config.password,
         &salt,
         &nonce,
@@ -48,10 +46,7 @@ pub(super) fn open<R: Read>(
     .context(
         "Ni un fichier cryptfile en clair, ni une enveloppe déniable \
                  déchiffrable avec ce mot de passe et ces keyfiles",
-    )?;
-
-    let inner = CipherReader::new(Cursor::new(first).chain(source), cipher);
-    Ok((inner, input_size - OVERHEAD))
+    )
 }
 
 /// L'ordre des keyfiles n'est indiqué que dans l'en-tête, encore chiffré : on

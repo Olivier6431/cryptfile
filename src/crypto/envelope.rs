@@ -38,11 +38,11 @@
 //! déniable privilégie donc la dissimulation à la résilience ; pour un fichier
 //! critique à archiver longtemps, préférer le mode normal avec `--reed-solomon`.
 
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 use anyhow::Result;
 use chacha20::XChaCha20;
-use chacha20::cipher::{KeyIvInit, StreamCipher};
+use chacha20::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
 use hkdf::SimpleHkdf;
 use rand::RngCore;
 use sha3::Sha3_256;
@@ -209,6 +209,15 @@ impl<R: Read> CipherReader<R> {
     /// Déchiffre avec `cipher` tout ce qui est lu depuis `inner`.
     pub fn new(inner: R, cipher: Box<XChaCha20>) -> Self {
         Self { inner, cipher }
+    }
+}
+
+impl<R: Read + Seek> CipherReader<R> {
+    /// Reprend la lecture du début : `start` est la position du premier octet
+    /// chiffré dans `inner`.
+    pub fn restart(&mut self, start: u64) -> std::io::Result<()> {
+        self.inner.seek(SeekFrom::Start(start))?;
+        self.cipher.try_seek(0u64).map_err(std::io::Error::other)
     }
 }
 

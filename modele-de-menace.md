@@ -52,8 +52,8 @@ quel point le contenu se compresse.
 
 ## Comportement en cas d'erreur
 
-- Un tag invalide arrête le déchiffrement. Le fichier de sortie n'est créé qu'après
-  la vérification du MAC global.
+- Rien n'est déchiffré ni écrit avant la vérification du MAC global de tout le
+  fichier. Il est revérifié pendant le déchiffrement.
 - Une sortie existante n'est jamais remplacée sans demande explicite.
 - Avec `--shred`, la source est gardée si le fichier chiffré ne la restitue pas.
 - Un élément illisible dans un dossier provoque une erreur : il n'est pas ignoré.
@@ -63,7 +63,7 @@ quel point le contenu se compresse.
 | Risque | Raison ou suite prévue |
 |---|---|
 | Aucun audit indépendant | Nécessaire avant de protéger des données sensibles |
-| Fichier temporaire en clair au déchiffrement | Le MAC global n'est vérifiable qu'à la fin |
+| Sortie en clair incomplète après un arrêt brutal | Le programme ne peut plus la supprimer lui-même |
 | `reed-solomon` sans nouvelle version depuis 2018 | Il ne traite aucun secret, et l'AEAD contrôle son résultat. Le remplacer demande de garder le même encodage |
 | L'utilisateur peut baisser les réglages Argon2id | Choix explicite, jamais fait par défaut |
 | Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 31 décembre 2026 |

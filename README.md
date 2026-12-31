@@ -206,10 +206,11 @@ Les algorithmes, leurs réglages et le format de fichier sont décrits dans
   est irrécupérable.
 - **Suppression non garantie sur SSD** : le disque peut conserver d'anciennes
   copies des données. Seul le chiffrement du disque protège vraiment.
-- **Fichier temporaire en clair** : le déchiffrement écrit un fichier
-  `.cryptfile-….tmp` à côté de la sortie. Pour les dossiers et les fichiers
-  compressés, il est ensuite supprimé sans être écrasé. Il peut aussi rester après
-  un arrêt brutal du programme : supprimez-le alors vous-même.
+- **Arrêt brutal pendant un déchiffrement** : il peut laisser en clair un fichier
+  `.cryptfile-….tmp` à côté de la sortie, ou un dossier incomplet. Supprimez-les
+  alors vous-même.
+- **Déchiffrement en deux lectures** : le fichier est entièrement vérifié, puis
+  déchiffré. C'est plus sûr, mais plus long sur les gros fichiers.
 - **Veille prolongée** : elle copie la mémoire sur le disque, clés comprises.
   Évitez-la pendant une opération, ou activez le chiffrement du disque.
 

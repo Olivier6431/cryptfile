@@ -143,12 +143,25 @@ fichiers traités n'est pas effacé de la mémoire.
 | Padmé | code interne | Arrondit la taille du fichier pour la masquer |
 
 À l'aller, l'archive tar passe directement en mémoire vers le chiffrement : elle
-n'est jamais écrite en clair sur le disque. Au déchiffrement, un fichier
-temporaire en clair est en revanche utilisé.
+n'est jamais écrite en clair sur le disque.
+
+### Vérifier d'abord, déchiffrer ensuite
+
+Le fichier chiffré est lu deux fois :
+
+1. Le MAC global de tout le fichier est contrôlé, sans rien déchiffrer ni écrire.
+2. Les blocs sont déchiffrés en mémoire, puis décompressés ou extraits directement
+   à leur place. Chaque tag et le MAC global sont revérifiés, car le fichier a pu
+   changer entre-temps.
+
+Argon2id n'est calculé qu'une fois. L'[audit de Picocrypt](https://github.com/Picocrypt/storage/blob/main/Picocrypt.Audit.Report.pdf)
+(PCC-004) recommande d'authentifier avant de déchiffrer. Cela évite aussi toute
+copie en clair hors de la sortie. En contrepartie, le fichier est lu deux fois.
 
 Les sorties sont écrites sous un nom temporaire, puis renommées une fois
-complètes : un échec ne détruit pas le fichier précédent. Un dossier déchiffré
-est en revanche extrait directement à son emplacement.
+complètes : un échec ne détruit pas le fichier précédent. Un dossier est extrait
+directement à son emplacement. En cas d'échec, il est supprimé, sauf s'il existait
+déjà : il peut contenir d'autres fichiers.
 
 ### Vérification avant suppression
 

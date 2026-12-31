@@ -4,18 +4,19 @@
 //!
 //! 1. **Détection rapide d'un mauvais mot de passe** via le hash de vérification
 //!    stocké dans l'en-tête (évite un Argon2id coûteux inutile).
-//! 2. **Déchiffrement dans un fichier temporaire** : le fichier de sortie final
-//!    n'est jamais créé si le MAC global est invalide.
-//! 3. **MAC global vérifié en fin de stream** : protège contre la troncature et
-//!    l'injection silencieuse de chunks.
-//! 4. **Chaque chunk authentifié par AEAD** (XChaCha20-Poly1305 / AES-256-GCM) :
-//!    toute altération est détectée immédiatement, sans écrire de données corrompues.
+//! 2. **Vérification avant déchiffrement** : une première lecture contrôle le MAC
+//!    global de tout le fichier. Rien n'est déchiffré ni écrit s'il est invalide.
+//! 3. **Déchiffrement en mémoire** : une seconde lecture décompresse et extrait
+//!    directement vers la sortie, sans copie intermédiaire en clair.
+//! 4. **Tout est revérifié à la seconde lecture** (AEAD de chaque chunk, puis MAC
+//!    global) : le fichier a pu changer entre les deux.
 
 pub(super) mod chunks;
 mod deniable;
+pub(super) mod input;
+mod restore;
 
-use std::fs::File;
-use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -24,11 +25,11 @@ use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::{kdf, keyfile};
-use crate::format::header::{Flags, Header, MAGIC};
-use crate::pipeline::archive;
-use crate::pipeline::output::{self, PendingOutput};
+use crate::format::header::{Flags, Header};
+use crate::pipeline::output;
 
-use chunks::decrypt_chunks;
+use chunks::{PlainReader, Progress, authenticate_chunks};
+use input::Input;
 
 // ─── Config publique ─────────────────────────────────────────────────────────
 
@@ -53,9 +54,9 @@ pub struct DecryptConfig {
 /// normal ; sinon, tentative d'ouverture comme enveloppe déniable
 /// (sel + nonce bruts puis flux XChaCha20, voir `crypto::envelope`).
 ///
-/// Écrit le résultat dans un fichier temporaire voisin de `output`,
-/// vérifie le MAC global, puis déplace/décompresse/extrait vers `output`.
-/// En cas d'erreur, le fichier temporaire est supprimé automatiquement.
+/// Vérifie le MAC global de tout le fichier, puis le relit pour le déchiffrer
+/// directement vers `output`. En cas d'erreur, la sortie incomplète est supprimée,
+/// sauf si `output` est un dossier qui existait déjà.
 pub fn decrypt(
     input: &Path,
     output: &Path,
@@ -63,67 +64,42 @@ pub fn decrypt(
     progress: Option<&ProgressBar>,
 ) -> Result<()> {
     output::ensure_distinct(input, output)?;
-    let (mut reader, size) = open_input(input, config)?;
-    decrypt_stream(&mut reader, size, output, config, progress)
-}
+    let mut input = Input::open(input, config)?;
+    let size = input.size();
+    let (header, chunks_len) = read_header(&mut input, size)?;
+    let is_archive = header.flags.contains(Flags::ARCHIVE);
+    let compressed = header.flags.contains(Flags::COMPRESSED);
 
-/// Ouvre `input` et retourne le flux cryptfile (en-tête compris) et sa taille,
-/// sans padding ni enveloppe déniable.
-pub(super) fn open_input(
-    input: &Path,
-    config: &DecryptConfig,
-) -> Result<(Box<dyn Read + Send>, u64)> {
-    let input_file =
-        File::open(input).with_context(|| format!("Impossible d'ouvrir : {}", input.display()))?;
-    let input_size = input_file
-        .metadata()
-        .context("Lecture des métadonnées")?
-        .len();
-    let mut reader = BufReader::new(input_file);
-
-    let mut prefix = [0u8; MAGIC.len()];
-    reader
-        .read_exact(&mut prefix)
-        .with_context(|| format!("Fichier trop court : {}", input.display()))?;
-
-    if prefix == MAGIC {
-        // Fichier cryptfile en clair (seekable). Retrancher un éventuel padding
-        // de taille : on lit les flags de l'en-tête, puis le trailer en fin de
-        // fichier si le flag PADDED est présent.
-        drop(reader);
-        let mut file =
-            File::open(input).with_context(|| format!("Réouverture de : {}", input.display()))?;
-        let flags = {
-            let mut hr = BufReader::new(&file);
-            Header::read_from(&mut hr)
-                .context("Lecture de l'en-tête")?
-                .flags
-        };
-
-        let mut effective_size = input_size;
-        if flags.contains(Flags::PADDED) {
-            file.seek(SeekFrom::End(-8))
-                .context("Seek du trailer de padding")?;
-            let mut t = [0u8; 8];
-            file.read_exact(&mut t)
-                .context("Lecture du trailer de padding")?;
-            let total_pad = u64::from_le_bytes(t);
-            anyhow::ensure!(
-                (8..=input_size).contains(&total_pad),
-                "Trailer de padding invalide : fichier corrompu"
-            );
-            effective_size = input_size - total_pad;
-        }
-
-        file.seek(SeekFrom::Start(0))
-            .context("Retour au début du fichier")?;
-        Ok((Box::new(BufReader::new(file)), effective_size))
+    // Refuser une sortie existante avant la dérivation de clé, coûteuse.
+    if is_archive {
+        output::ensure_dir_available(output, config.overwrite)?;
     } else {
-        // Pas de magic : peut-être une enveloppe déniable (indiscernable
-        // d'octets aléatoires). On dérive la clé d'enveloppe et on tente.
-        let source = Cursor::new(prefix).chain(reader);
-        let (inner, inner_size) = deniable::open(source, input_size, config)?;
-        Ok((Box::new(inner), inner_size))
+        output::ensure_available(output, config.overwrite)?;
+    }
+
+    let subkeys = derive_subkeys(&header, config)?;
+
+    // ── Première lecture : tout authentifier, sans rien déchiffrer ────────
+    let first = Progress {
+        bar: progress,
+        start: 0,
+    };
+    authenticate_chunks(&mut input, chunks_len, &header, &subkeys, first)
+        .context("Vérification échouée")?;
+
+    // ── Seconde lecture : déchiffrer directement vers la sortie ───────────
+    input.restart()?;
+    let (reread, _) = read_header(&mut input, size)?;
+    anyhow::ensure!(reread == header, "Le fichier a changé pendant la lecture");
+    let second = Progress {
+        bar: progress,
+        start: chunks_len / 2,
+    };
+    let plain = PlainReader::new(&mut input, chunks_len, &header, &subkeys, second)?;
+    if is_archive {
+        restore::restore_dir(plain, compressed, output)
+    } else {
+        restore::restore_file(plain, compressed, output, config.overwrite)
     }
 }
 
@@ -140,55 +116,6 @@ pub(super) fn read_header<R: Read>(reader: &mut R, total_size: u64) -> Result<(H
         );
     }
     Ok((header, total_size - header_size - 32))
-}
-
-/// Déchiffre un flux cryptfile (en-tête compris) de `total_size` bytes.
-fn decrypt_stream<R: Read>(
-    reader: &mut R,
-    total_size: u64,
-    output: &Path,
-    config: &DecryptConfig,
-    progress: Option<&ProgressBar>,
-) -> Result<()> {
-    let (header, chunks_len) = read_header(reader, total_size)?;
-
-    // Refuser une sortie existante avant la dérivation de clé, coûteuse.
-    if header.flags.contains(Flags::ARCHIVE) {
-        output::ensure_dir_available(output, config.overwrite)?;
-    } else {
-        output::ensure_available(output, config.overwrite)?;
-    }
-
-    let subkeys = derive_subkeys(&header, config)?;
-
-    // ── Déchiffrement dans un fichier temporaire ──────────────────────────
-    let (temp, temp_file) = PendingOutput::create(output)?;
-
-    decrypt_chunks(reader, temp_file, chunks_len, &header, &subkeys, progress)
-        .context("Déchiffrement échoué")?;
-
-    // ── Extraction / décompression / déplacement vers la destination ──────
-    // Le MAC a déjà été vérifié. `temp` est supprimé en fin de fonction s'il
-    // n'est pas devenu le fichier de sortie.
-    if header.flags.contains(Flags::ARCHIVE) {
-        // Le plaintext est une archive tar : `output` est le dossier d'extraction.
-        let tar_file = File::open(temp.path()).context("Réouverture de l'archive déchiffrée")?;
-        if header.flags.contains(Flags::COMPRESSED) {
-            archive::untar(
-                flate2::read::GzDecoder::new(BufReader::new(tar_file)),
-                output,
-            )
-        } else {
-            archive::untar(BufReader::new(tar_file), output)
-        }
-    } else if header.flags.contains(Flags::COMPRESSED) {
-        let (plain, plain_file) = PendingOutput::create(output)?;
-        decompress(temp.path(), plain_file).context("Décompression gzip échouée")?;
-        plain.persist(output, config.overwrite)
-    } else {
-        crate::util::fsync_path(temp.path()).context("fsync du fichier déchiffré")?;
-        temp.persist(output, config.overwrite)
-    }
 }
 
 /// Dérive les sous-clés depuis le mot de passe et les keyfiles, en les vérifiant.
@@ -233,20 +160,6 @@ pub(super) fn derive_subkeys(header: &Header, config: &DecryptConfig) -> Result<
         kdf::derive_subkeys(&master_key, &header.hkdf_salt).context("Dérivation HKDF échouée")?;
     master_key.0.zeroize();
     Ok(subkeys)
-}
-
-// ─── Décompression ───────────────────────────────────────────────────────────
-
-fn decompress(input: &Path, out_file: File) -> Result<()> {
-    let in_file = File::open(input).with_context(|| format!("{}", input.display()))?;
-    let mut decoder = flate2::read::GzDecoder::new(in_file);
-    let mut writer = BufWriter::new(out_file);
-    std::io::copy(&mut decoder, &mut writer)?;
-    writer.flush()?;
-    writer
-        .get_ref()
-        .sync_all()
-        .context("fsync du fichier décompressé")
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

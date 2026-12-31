@@ -69,6 +69,12 @@ pub(super) struct PendingOutput {
     temp: PathBuf,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Nombre de fichiers temporaires créés par ce thread.
+    pub(super) static CREATED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl PendingOutput {
     /// Crée un fichier temporaire au nom aléatoire dans le dossier de `output`.
     pub(super) fn create(output: &Path) -> Result<(Self, File)> {
@@ -78,6 +84,8 @@ impl PendingOutput {
         let temp = output.with_file_name(name);
         let file = File::create_new(&temp)
             .with_context(|| format!("Création du fichier temporaire : {}", temp.display()))?;
+        #[cfg(test)]
+        CREATED.set(CREATED.get() + 1);
         Ok((Self { temp }, file))
     }
 

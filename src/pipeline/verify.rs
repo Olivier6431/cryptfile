@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, Result};
 use flate2::read::GzDecoder;
 
-use super::decrypt::{self, DecryptConfig, chunks::decrypt_chunks};
+use super::decrypt::{self, DecryptConfig, chunks::decrypt_chunks, input::Input};
 use super::encrypt::EncryptConfig;
 use crate::format::header::Flags;
 
@@ -58,7 +58,8 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
         overwrite: false,
     };
 
-    let (mut reader, size) = decrypt::open_input(encrypted, &config)?;
+    let mut reader = Input::open(encrypted, &config)?;
+    let size = reader.size();
     let (header, chunks_len) = decrypt::read_header(&mut reader, size)?;
     let subkeys = decrypt::derive_subkeys(&header, &config)?;
     let compressed = header.flags.contains(Flags::COMPRESSED);
@@ -67,10 +68,10 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
         let mut found = blake3::Hasher::new();
         if compressed {
             let mut gz = flate2::write::GzDecoder::new(&mut found);
-            decrypt_chunks(&mut reader, &mut gz, chunks_len, &header, &subkeys, None)?;
+            decrypt_chunks(&mut reader, &mut gz, chunks_len, &header, &subkeys)?;
             gz.finish().context("Décompression gzip échouée")?;
         } else {
-            decrypt_chunks(&mut reader, &mut found, chunks_len, &header, &subkeys, None)?;
+            decrypt_chunks(&mut reader, &mut found, chunks_len, &header, &subkeys)?;
         }
         let mut expected = blake3::Hasher::new();
         let file =
@@ -89,16 +90,8 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
     // Dossier : le tar déchiffré passe par un pipe, sans toucher le disque.
     let (mut pipe_reader, pipe_writer) = std::io::pipe().context("Création du pipe tar")?;
     std::thread::scope(|scope| {
-        let decryption = scope.spawn(|| {
-            decrypt_chunks(
-                &mut reader,
-                pipe_writer,
-                chunks_len,
-                &header,
-                &subkeys,
-                None,
-            )
-        });
+        let decryption =
+            scope.spawn(|| decrypt_chunks(&mut reader, pipe_writer, chunks_len, &header, &subkeys));
         let buffered = BufReader::new(&mut pipe_reader);
         let comparison = if compressed {
             compare_archive(GzDecoder::new(buffered), source)

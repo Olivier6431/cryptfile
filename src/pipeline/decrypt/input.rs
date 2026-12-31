@@ -1,0 +1,105 @@
+//! Ouverture d'un fichier chiffré, relisible depuis le début.
+//!
+//! Le même fichier ouvert sert aux deux lectures (vérification puis
+//! déchiffrement), et la clé d'une enveloppe déniable n'est dérivée qu'une fois.
+
+use std::fs::File;
+use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
+
+use anyhow::{Context, Result};
+
+use super::{DecryptConfig, deniable};
+use crate::crypto::envelope::{CipherReader, OVERHEAD};
+use crate::format::header::{Flags, Header, MAGIC};
+
+/// Flux cryptfile (en-tête compris), sans padding ni enveloppe déniable.
+pub(in crate::pipeline) struct Input {
+    source: Source,
+    size: u64,
+}
+
+enum Source {
+    Clear(BufReader<File>),
+    Deniable(CipherReader<BufReader<File>>),
+}
+
+impl Input {
+    /// Ouvre `path` et détecte son format.
+    pub(in crate::pipeline) fn open(path: &Path, config: &DecryptConfig) -> Result<Self> {
+        let file = File::open(path)
+            .with_context(|| format!("Impossible d'ouvrir : {}", path.display()))?;
+        let file_size = file.metadata().context("Lecture des métadonnées")?.len();
+        let mut reader = BufReader::new(file);
+
+        let mut prefix = [0u8; MAGIC.len()];
+        reader
+            .read_exact(&mut prefix)
+            .with_context(|| format!("Fichier trop court : {}", path.display()))?;
+        reader.rewind().context("Retour au début du fichier")?;
+
+        let mut input = if prefix == MAGIC {
+            let size = size_without_padding(&mut reader, file_size)?;
+            Self {
+                source: Source::Clear(reader),
+                size,
+            }
+        } else {
+            // Pas de magic : peut-être une enveloppe déniable (indiscernable
+            // d'octets aléatoires). On dérive la clé d'enveloppe et on tente.
+            let cipher = deniable::open(&mut reader, file_size, config)?;
+            Self {
+                source: Source::Deniable(CipherReader::new(reader, cipher)),
+                size: file_size - OVERHEAD,
+            }
+        };
+        input.restart()?;
+        Ok(input)
+    }
+
+    /// Taille du flux, en-tête compris.
+    pub(in crate::pipeline) fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// Revient au début du flux.
+    pub(super) fn restart(&mut self) -> Result<()> {
+        match &mut self.source {
+            Source::Clear(reader) => reader.rewind(),
+            Source::Deniable(reader) => reader.restart(OVERHEAD),
+        }
+        .context("Retour au début du fichier")
+    }
+}
+
+impl Read for Input {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match &mut self.source {
+            Source::Clear(reader) => reader.read(buf),
+            Source::Deniable(reader) => reader.read(buf),
+        }
+    }
+}
+
+/// Retranche un éventuel padding, dont la taille est écrite en fin de fichier.
+fn size_without_padding(reader: &mut BufReader<File>, file_size: u64) -> Result<u64> {
+    let flags = Header::read_from(reader)
+        .context("Lecture de l'en-tête")?
+        .flags;
+    if !flags.contains(Flags::PADDED) {
+        return Ok(file_size);
+    }
+    reader
+        .seek(SeekFrom::End(-8))
+        .context("Seek du trailer de padding")?;
+    let mut trailer = [0u8; 8];
+    reader
+        .read_exact(&mut trailer)
+        .context("Lecture du trailer de padding")?;
+    let total_pad = u64::from_le_bytes(trailer);
+    anyhow::ensure!(
+        (8..=file_size).contains(&total_pad),
+        "Trailer de padding invalide : fichier corrompu"
+    );
+    Ok(file_size - total_pad)
+}
