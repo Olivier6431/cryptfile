@@ -125,10 +125,13 @@ fn empty_tree_is_removed_even_read_only() {
     let tmp = TempDir::new().unwrap();
     let dir = tmp.path().join("d");
     fs::create_dir_all(dir.join("sous").join("vide")).unwrap();
-    let mut permissions = fs::metadata(dir.join("sous")).unwrap().permissions();
     // Sous Unix, un dossier protégé interdit de modifier son contenu.
-    permissions.set_readonly(cfg!(windows));
-    fs::set_permissions(dir.join("sous"), permissions).unwrap();
+    #[cfg(windows)]
+    {
+        let mut permissions = fs::metadata(dir.join("sous")).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(dir.join("sous"), permissions).unwrap();
+    }
     remove_empty_tree(&dir).unwrap();
     assert!(!dir.exists());
 }

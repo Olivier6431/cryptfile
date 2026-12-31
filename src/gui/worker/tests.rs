@@ -5,7 +5,6 @@ use std::fs;
 use anyhow::Result;
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
-use cryptfile::util::list_files;
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
@@ -113,6 +112,9 @@ fn existing_output_stops_the_folder_before_any_change() {
 #[test]
 fn locked_file_does_not_stop_the_folder_deletion() {
     use std::os::windows::fs::OpenOptionsExt;
+
+    use cryptfile::util::list_files;
+
     let tmp = TempDir::new().unwrap();
     let dir = sample(&tmp);
     fs::write(dir.join("z"), b"dernier").unwrap();
