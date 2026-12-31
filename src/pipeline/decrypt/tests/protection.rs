@@ -141,7 +141,7 @@ fn deniable_envelope_requires_the_keyfiles() {
 
         // Le mot de passe seul ne doit donner aucun indice sur l'enveloppe.
         let bytes = fs::read(&enc).unwrap();
-        let (head, body) = bytes.split_at(envelope::OVERHEAD as usize);
+        let (head, body) = bytes.split_at(envelope::OVERHEAD);
         let salt: [u8; SALT_LEN] = head[..SALT_LEN].try_into().unwrap();
         let nonce: [u8; NONCE_LEN] = head[SALT_LEN..].try_into().unwrap();
         let found = envelope::open(PASSWORD, &salt, &nonce, &[None], &body[..136], |b| {

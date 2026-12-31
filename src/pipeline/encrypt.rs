@@ -65,6 +65,11 @@ pub const CT_LEN_RS_BYTES: usize = 4 + ecc::PARITY_BYTES;
 ///
 /// `progress` est une barre indicatif optionnelle ; si fournie, elle est mise
 /// à jour avec les bytes de plaintext traités.
+///
+/// # Errors
+///
+/// Échoue si `config` est invalide, si `input` est illisible, si `output` existe déjà
+/// ou ne peut pas être écrit, ou si l'opération est annulée.
 pub fn encrypt(
     input: &Path,
     output: &Path,
@@ -92,6 +97,10 @@ pub fn encrypt(
 /// intermédiaire en clair n'est jamais écrite sur le disque. Le flag
 /// [`Flags::ARCHIVE`] est ajouté automatiquement pour que le déchiffrement
 /// sache extraire l'arborescence.
+///
+/// # Errors
+///
+/// Mêmes cas que [`encrypt`], et si un élément de `dir` est illisible.
 pub fn encrypt_dir(
     dir: &Path,
     output: &Path,
@@ -127,6 +136,10 @@ pub fn encrypt_dir(
 ///
 /// La barre de progression suit les bytes lus depuis `reader` (avant
 /// compression éventuelle).
+///
+/// # Errors
+///
+/// Mêmes cas que [`encrypt`].
 pub fn encrypt_stream<R: Read>(
     reader: &mut R,
     output: &Path,

@@ -10,7 +10,7 @@ use zeroize::Zeroizing;
 use cryptfile::pipeline::decrypt::ensure_usual_cost;
 use cryptfile::pipeline::output::{decrypted_path, ensure_available, is_encrypted};
 use cryptfile::pipeline::{DecryptConfig, decrypt};
-use cryptfile::util::{fsync_tree, list_files, secure_delete};
+use cryptfile::util::{fsync_tree, list_files, secure_delete, to_u64};
 
 use super::Job;
 use crate::widgets::name;
@@ -63,10 +63,10 @@ impl Job {
             self.refuse_heavy(&files)?;
         }
 
-        pb.set_length(files.len().max(1) as u64);
+        pb.set_length(to_u64(files.len().max(1)));
         for (done, file) in files.iter().enumerate() {
             self.decrypt_one(file, &decrypted_path(file), &ProgressBar::hidden())
-                .map_err(|e| self.stopped(e, done, files.len()))?;
+                .map_err(|e| Self::stopped(e, done, files.len()))?;
             pb.inc(1);
         }
         let folder = name(&self.path);

@@ -34,6 +34,10 @@ fn chunk_aad(index: u64) -> [u8; 8] {
 /// Chiffre un chunk avec XChaCha20-Poly1305.
 ///
 /// Retourne `ciphertext || tag` (tag de 16 bytes ajouté à la fin).
+///
+/// # Errors
+///
+/// Échoue si la bibliothèque refuse le message (trop long).
 pub fn xchacha_encrypt(
     key: &[u8; 32],
     nonce: &[u8; 24],
@@ -56,8 +60,9 @@ pub fn xchacha_encrypt(
 
 /// Déchiffre un chunk XChaCha20-Poly1305.
 ///
-/// Retourne une erreur si le tag est invalide (données corrompues ou
-/// mauvais mot de passe).
+/// # Errors
+///
+/// Échoue si le tag est invalide : données corrompues ou mauvaise clé.
 pub fn xchacha_decrypt(
     key: &[u8; 32],
     nonce: &[u8; 24],
@@ -83,6 +88,10 @@ pub fn xchacha_decrypt(
 // ─── AES-256-GCM (mode paranoïaque) ──────────────────────────────────────────
 
 /// Chiffre un chunk avec AES-256-GCM (1re passe en mode paranoïaque).
+///
+/// # Errors
+///
+/// Échoue si la bibliothèque refuse le message (trop long).
 pub fn aes_gcm_encrypt(
     key: &[u8; 32],
     nonce: &[u8; 12],
@@ -104,6 +113,10 @@ pub fn aes_gcm_encrypt(
 }
 
 /// Déchiffre un chunk AES-256-GCM.
+///
+/// # Errors
+///
+/// Échoue si le tag est invalide : données corrompues ou mauvaise clé.
 pub fn aes_gcm_decrypt(
     key: &[u8; 32],
     nonce: &[u8; 12],
@@ -130,6 +143,10 @@ pub fn aes_gcm_decrypt(
 ///
 /// La sortie est : XChaCha20(AES(plaintext)).
 /// Les deux nonces/clés doivent être indépendants (dérivés via HKDF).
+///
+/// # Errors
+///
+/// Échoue si l'un des deux chiffrements refuse le message (trop long).
 pub fn paranoid_encrypt(
     xchacha_key: &[u8; 32],
     xchacha_nonce: &[u8; 24],
@@ -143,6 +160,10 @@ pub fn paranoid_encrypt(
 }
 
 /// Déchiffre en mode paranoïaque : XChaCha20-Poly1305 puis AES-256-GCM.
+///
+/// # Errors
+///
+/// Échoue si l'un des deux tags est invalide.
 pub fn paranoid_decrypt(
     xchacha_key: &[u8; 32],
     xchacha_nonce: &[u8; 24],

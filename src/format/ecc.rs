@@ -17,7 +17,7 @@
 //! le dernier bloc est zero-paddé si nécessaire. L'appelant doit conserver
 //! la longueur originale (stockée dans le Header) pour tronquer après décodage.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use reed_solomon::{Decoder, Encoder};
 use std::sync::OnceLock;
 
@@ -45,6 +45,7 @@ fn decoder() -> &'static Decoder {
 /// Encode 128 bytes → 136 bytes en ajoutant 8 bytes de parité RS.
 ///
 /// L'encodage est systématique : les 128 premiers bytes sont les données brutes.
+#[must_use]
 pub fn encode_block(data: &[u8; DATA_BYTES]) -> [u8; ENCODED_BYTES] {
     let encoded = encoder().encode(data);
     let mut out = [0u8; ENCODED_BYTES];
@@ -53,6 +54,7 @@ pub fn encode_block(data: &[u8; DATA_BYTES]) -> [u8; ENCODED_BYTES] {
 }
 
 /// Vérifie qu'un bloc RS de 136 bytes est intègre (syndromes nuls).
+#[must_use]
 pub fn verify_block(encoded: &[u8; ENCODED_BYTES]) -> bool {
     !decoder().is_corrupted(encoded)
 }
@@ -60,8 +62,12 @@ pub fn verify_block(encoded: &[u8; ENCODED_BYTES]) -> bool {
 /// Reconstruit les 128 bytes originaux depuis un bloc de 136 bytes.
 ///
 /// `erasures` : indices (0..136) des bytes connus comme corrompus ou manquants.
-/// Capacité : 2·erreurs_inconnues + erasures_connues ≤ 8, soit jusqu'à
+/// Capacité : `2·erreurs_inconnues + erasures_connues ≤ 8`, soit jusqu'à
 /// 8 bytes effacés si toutes les positions sont connues.
+///
+/// # Errors
+///
+/// Échoue si `erasures` est trop longue ou invalide, ou si le bloc est trop abîmé.
 pub fn decode_block(encoded: &[u8; ENCODED_BYTES], erasures: &[usize]) -> Result<[u8; DATA_BYTES]> {
     if erasures.len() > PARITY_BYTES {
         anyhow::bail!(
@@ -72,10 +78,10 @@ pub fn decode_block(encoded: &[u8; ENCODED_BYTES], erasures: &[usize]) -> Result
     }
     let mut positions = Vec::with_capacity(erasures.len());
     for &pos in erasures {
-        if pos >= ENCODED_BYTES {
-            anyhow::bail!("Position d'erasure invalide : {pos} >= {ENCODED_BYTES}");
+        match u8::try_from(pos) {
+            Ok(position) if pos < ENCODED_BYTES => positions.push(position),
+            _ => anyhow::bail!("Position d'erasure invalide : {pos} >= {ENCODED_BYTES}"),
         }
-        positions.push(pos as u8);
     }
 
     let corrected = decoder()
@@ -92,6 +98,7 @@ pub fn decode_block(encoded: &[u8; ENCODED_BYTES], erasures: &[usize]) -> Result
 /// Localisation algébrique (Berlekamp-Massey) : jusqu'à 4 bytes corrompus
 /// par bloc (2·v ≤ 8 bytes de parité). Retourne `None` si le bloc est
 /// trop endommagé pour être décodé.
+#[must_use]
 pub fn repair_block(encoded: &[u8; ENCODED_BYTES]) -> Option<[u8; DATA_BYTES]> {
     let corrected = decoder().correct(encoded, None).ok()?;
     let mut out = [0u8; DATA_BYTES];
@@ -101,23 +108,33 @@ pub fn repair_block(encoded: &[u8; ENCODED_BYTES]) -> Option<[u8; DATA_BYTES]> {
 
 // ─── Messages courts (ct_len des chunks) ─────────────────────────────────────
 
+/// Taille maximale d'un message court : un bloc RS compte au plus 255 bytes.
+const MAX_SHORT_BYTES: usize = 255 - PARITY_BYTES;
+
 /// Encode un message court (≤ 247 bytes) avec 8 bytes de parité.
 ///
 /// Utilisé pour les champs de longueur `ct_len` (4 bytes → 12 bytes) quand
 /// le flag Reed-Solomon est actif : même capacité de correction que les
 /// blocs de données (4 bytes à positions inconnues).
+#[must_use]
 pub fn encode_short(data: &[u8]) -> Vec<u8> {
-    debug_assert!(data.len() + PARITY_BYTES <= 255);
+    debug_assert!(data.len() <= MAX_SHORT_BYTES);
     encoder().encode(data).to_vec()
 }
 
 /// Décode un message court produit par [`encode_short`].
 ///
 /// Retourne `(données, réparé)` ; erreur si le codeword est irréparable.
+///
+/// # Errors
+///
+/// Échoue si le message est tronqué ou irréparable.
 pub fn decode_short(encoded: &[u8]) -> Result<(Vec<u8>, bool)> {
-    let data_len = encoded.len().saturating_sub(PARITY_BYTES);
+    let (data, _) = encoded
+        .split_last_chunk::<PARITY_BYTES>()
+        .context("Message court RS tronqué")?;
     if !decoder().is_corrupted(encoded) {
-        return Ok((encoded[..data_len].to_vec(), false));
+        return Ok((data.to_vec(), false));
     }
     let corrected = decoder()
         .correct(encoded, None)
@@ -127,6 +144,11 @@ pub fn decode_short(encoded: &[u8]) -> Result<(Vec<u8>, bool)> {
 
 // ─── Opérations sur un stream ─────────────────────────────────────────────────
 
+/// Taille de `data_len` bytes une fois encodés par [`encode_slice`].
+pub(crate) fn encoded_len(data_len: usize) -> usize {
+    data_len.div_ceil(DATA_BYTES).saturating_mul(ENCODED_BYTES)
+}
+
 /// Encode un slice de bytes de longueur quelconque.
 ///
 /// Découpe en blocs de 128 bytes ; le dernier bloc est zero-paddé si nécessaire.
@@ -134,14 +156,18 @@ pub fn decode_short(encoded: &[u8]) -> Result<(Vec<u8>, bool)> {
 ///
 /// La longueur originale doit être sauvegardée séparément (dans le Header)
 /// pour tronquer correctement après décodage.
+#[must_use]
 pub fn encode_slice(data: &[u8]) -> Vec<u8> {
-    let num_blocks = data.len().div_ceil(DATA_BYTES);
-    let mut out = Vec::with_capacity(num_blocks * ENCODED_BYTES);
+    let mut out = Vec::with_capacity(encoded_len(data.len()));
 
-    for chunk in data.chunks(DATA_BYTES) {
-        // Padder le dernier bloc si incomplet.
+    let (blocks, rest) = data.as_chunks::<DATA_BYTES>();
+    for block in blocks {
+        out.extend_from_slice(&encode_block(block));
+    }
+    if !rest.is_empty() {
+        // Padder le dernier bloc, incomplet.
         let mut block = [0u8; DATA_BYTES];
-        block[..chunk.len()].copy_from_slice(chunk);
+        block.iter_mut().zip(rest).for_each(|(b, r)| *b = *r);
         out.extend_from_slice(&encode_block(&block));
     }
 
@@ -167,8 +193,14 @@ pub struct DecodeResult {
 /// bytes bruts et sont listés dans `corrupt_blocks` (l'AEAD tranchera).
 ///
 /// Pour tronquer au bon endroit, utiliser la longueur originale stockée dans le Header.
+///
+/// # Errors
+///
+/// Échoue si la longueur n'est pas un multiple de `ENCODED_BYTES`. Un bloc
+/// irréparable n'est pas une erreur.
 pub fn decode_slice(encoded: &[u8]) -> Result<DecodeResult> {
-    if !encoded.len().is_multiple_of(ENCODED_BYTES) {
+    let (blocks, rest) = encoded.as_chunks::<ENCODED_BYTES>();
+    if !rest.is_empty() {
         anyhow::bail!(
             "Longueur RS invalide : {} n'est pas un multiple de {}",
             encoded.len(),
@@ -176,12 +208,10 @@ pub fn decode_slice(encoded: &[u8]) -> Result<DecodeResult> {
         );
     }
 
-    let num_blocks = encoded.len() / ENCODED_BYTES;
-    let mut data = Vec::with_capacity(num_blocks * DATA_BYTES);
+    let mut data = Vec::with_capacity(blocks.len().saturating_mul(DATA_BYTES));
     let mut repaired_blocks = Vec::new();
     let mut corrupt_blocks = Vec::new();
 
-    let (blocks, _) = encoded.as_chunks::<ENCODED_BYTES>();
     for (block_idx, block) in blocks.iter().enumerate() {
         if verify_block(block) {
             data.extend_from_slice(&block[..DATA_BYTES]);

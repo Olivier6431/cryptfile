@@ -24,11 +24,16 @@ impl Cancel {
     }
 
     /// Vrai si l'arrêt a été demandé.
+    #[must_use]
     pub fn is_requested(&self) -> bool {
         self.requested.load(Ordering::Relaxed)
     }
 
     /// Échoue avec [`Cancelled`] si l'arrêt a été demandé.
+    ///
+    /// # Errors
+    ///
+    /// Retourne [`Cancelled`] si l'arrêt a été demandé.
     pub fn check(&self) -> Result<(), Cancelled> {
         #[cfg(test)]
         if let Some(countdown) = &self.countdown {
@@ -77,6 +82,7 @@ impl std::error::Error for Cancelled {}
 /// Vrai si `error` vient d'une annulation, et non d'un autre échec.
 ///
 /// Compare les textes : `io::Error` et tar cachent le type de l'erreur d'origine.
+#[must_use]
 pub fn is_cancelled(error: &anyhow::Error) -> bool {
     let expected = Cancelled.to_string();
     error.chain().any(|cause| cause.to_string() == expected)

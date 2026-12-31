@@ -19,7 +19,7 @@ use cryptfile::pipeline::{
 };
 use cryptfile::util::{
     Cancel, Cancelled, Leftover, is_cancelled, list_files, remove_empty_tree, secure_delete,
-    secure_delete_with_progress,
+    secure_delete_with_progress, to_u64,
 };
 
 use super::planned_output;
@@ -60,7 +60,7 @@ impl Job {
     }
 
     /// Texte de l'erreur à afficher.
-    pub(super) fn message(&self, error: &anyhow::Error) -> String {
+    pub(super) fn message(error: &anyhow::Error) -> String {
         // Une annulation ne montre pas l'étape interrompue, sauf s'il en reste
         // quelque chose.
         if is_cancelled(error) && !error.is::<Leftover>() {
@@ -70,7 +70,7 @@ impl Job {
     }
 
     /// Erreur au milieu d'un dossier traité fichier par fichier.
-    fn stopped(&self, error: anyhow::Error, done: usize, total: usize) -> anyhow::Error {
+    fn stopped(error: anyhow::Error, done: usize, total: usize) -> anyhow::Error {
         if done == 0 || !is_cancelled(&error) {
             return error;
         }
@@ -79,12 +79,7 @@ impl Job {
     }
 
     /// Vérifie `output` avant la suppression de `source`.
-    pub(super) fn verify(
-        &self,
-        source: &Path,
-        output: &Path,
-        config: &EncryptConfig,
-    ) -> Result<()> {
+    pub(super) fn verify(source: &Path, output: &Path, config: &EncryptConfig) -> Result<()> {
         let result = verify_encrypted(source, output, config);
         if result.as_ref().is_err_and(is_cancelled) {
             let text = format!(
@@ -147,7 +142,7 @@ impl Job {
         }
         if self.options.shred_after {
             // Une fois commencée, la suppression n'est plus annulable.
-            self.verify(path, &output, &config)?;
+            Self::verify(path, &output, &config)?;
             if path.is_dir() {
                 for file in list_files(path)? {
                     secure_delete(&file)?;
@@ -172,10 +167,10 @@ impl Job {
             ensure_available(&encrypted_path(file), false)?;
         }
 
-        pb.set_length(files.len().max(1) as u64);
+        pb.set_length(to_u64(files.len().max(1)));
         for (done, file) in files.iter().enumerate() {
             self.encrypt_in_place(file, &config)
-                .map_err(|e| self.stopped(e, done, files.len()))?;
+                .map_err(|e| Self::stopped(e, done, files.len()))?;
             pb.inc(1);
         }
         let folder = name(&self.path);
@@ -189,7 +184,7 @@ impl Job {
         let output = encrypted_path(file);
         encrypt(file, &output, config, None)?;
         if self.options.shred_after {
-            self.verify(file, &output, config)?;
+            Self::verify(file, &output, config)?;
             secure_delete(file)?;
         }
         Ok(())
@@ -211,9 +206,9 @@ impl Job {
             return Ok(format!("Supprimé définitivement : {name}"));
         }
         let files = list_files(&self.path)?;
-        pb.set_length(files.len().max(1) as u64);
+        pb.set_length(to_u64(files.len().max(1)));
         let mut errors = Vec::new();
-        let mut processed = 0;
+        let mut processed = 0usize;
         // Un fichier bloqué n'empêche pas de supprimer les autres.
         for file in &files {
             // Jamais au milieu d'un fichier : il serait déjà détruit en partie.
@@ -223,16 +218,19 @@ impl Job {
             if let Err(e) = secure_delete(file) {
                 errors.push(format!("{} : {e:#}", file.display()));
             }
-            processed += 1;
+            processed = processed.saturating_add(1);
             pb.inc(1);
         }
-        let left = files.len() - processed;
+        let left = files.len().saturating_sub(processed);
         if left > 0 && processed == 0 {
             return Err(Cancelled.into());
         }
         if left > 0 || !errors.is_empty() {
             let failed = errors.len();
-            let mut text = format!("{} fichier(s) supprimé(s)", processed - failed);
+            let mut text = format!(
+                "{} fichier(s) supprimé(s)",
+                processed.saturating_sub(failed)
+            );
             if left > 0 {
                 text = format!("Annulé : {text}, {left} gardé(s)");
             }

@@ -62,7 +62,10 @@ fn dropping_a_file_selects_the_action_and_clears_passwords() {
         let mut app = App {
             password: secret.clone(),
             password_confirm: secret.clone(),
-            generated_password: Some(secret),
+            generator: Generator {
+                password: Some(secret),
+                ..Default::default()
+            },
             options: Options {
                 shred_after: true,
                 keyfiles: vec!["cle".into()],
@@ -75,7 +78,7 @@ fn dropping_a_file_selects_the_action_and_clears_passwords() {
         assert_eq!(app.action == Action::Encrypt, is_encrypt);
         assert_eq!(paths(&app), [Path::new(name)]);
         assert!(app.password.is_empty() && app.password_confirm.is_empty());
-        assert!(app.generated_password.is_none());
+        assert!(app.generator.password.is_none());
         assert!(!app.options.shred_after && !app.confirming);
         assert!(app.options.keyfiles.is_empty());
     }
@@ -125,13 +128,16 @@ fn generated_password_stays_visible_only_if_it_was_used() {
         let mut app = App {
             selection: chosen(&["a.txt"]),
             password: Zeroizing::new(used.into()),
-            generated_password: Some(Zeroizing::new("genere".into())),
+            generator: Generator {
+                password: Some(Zeroizing::new("genere".into())),
+                ..Default::default()
+            },
             ..Default::default()
         };
         app.finish(outcome(vec![Ok("Chiffré".into())]));
         show_frame(&mut app, &[]);
         assert!(app.password.is_empty());
-        assert_eq!(app.generated_password.is_some(), kept);
+        assert_eq!(app.generator.password.is_some(), kept);
     }
 }
 

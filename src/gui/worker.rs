@@ -53,7 +53,7 @@ impl App {
                 job.path = path;
                 results.push(job.run(&pb2).map_err(|e| {
                     heavy |= e.is::<HeavyKdf>() || e.is::<HeavyFiles>();
-                    job.message(&e)
+                    Job::message(&e)
                 }));
             }
             let _ = tx.send(Outcome {

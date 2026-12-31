@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use eframe::egui;
+use indicatif::ProgressBar;
 
 use crate::app::{Action, App, Report};
 use crate::options::{hint, warning};
@@ -39,18 +40,20 @@ impl App {
         ui.add_space(12.0);
 
         if let Some(worker) = &self.worker {
-            let position = worker.pb.position() as f32;
-            let total = worker.pb.length().unwrap_or(1).max(1) as f32;
             ui.label("En cours, ne fermez pas la fenêtre…");
             let current = worker.current.load(Ordering::Relaxed);
             if self.selection.len() > 1
                 && let Some(path) = self.selection.paths().nth(current)
             {
                 let count = self.selection.len();
-                ui.label(format!("{} sur {count} : {}", current + 1, name(path)));
+                ui.label(format!(
+                    "{} sur {count} : {}",
+                    current.saturating_add(1),
+                    name(path)
+                ));
             }
             ui.add(
-                egui::ProgressBar::new(position / total)
+                egui::ProgressBar::new(progress(&worker.pb))
                     .animate(true)
                     .show_percentage(),
             );
@@ -195,7 +198,42 @@ pub(super) fn drop_zone(ui: &mut egui::Ui, text: &str, height: f32) {
     );
 }
 
+/// Avancement entre 0 et 1, arrondi au millième.
+fn progress(pb: &ProgressBar) -> f32 {
+    let total = pb.length().unwrap_or(1).max(1);
+    let thousandths = u128::from(pb.position())
+        .saturating_mul(1000)
+        .checked_div(total.into())
+        .unwrap_or(0);
+    f32::from(u16::try_from(thousandths).unwrap_or(1000).min(1000)) / 1000.0
+}
+
 pub(super) fn name(path: &Path) -> String {
     let name = PathBuf::from(path.file_name().unwrap_or(path.as_os_str()));
     name.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_stays_between_zero_and_one() {
+        for (position, total, expected) in [
+            (0, 0, 0.0),
+            (1, 2, 0.5),
+            (u64::MAX / 2, u64::MAX, 0.499),
+            (u64::MAX, u64::MAX, 1.0),
+            (5, 2, 1.0),
+        ] {
+            let pb = ProgressBar::hidden();
+            pb.set_length(total);
+            pb.set_position(position);
+            let shown = progress(&pb);
+            assert!(
+                (shown - expected).abs() < 1e-6,
+                "{position}/{total} : {shown}"
+            );
+        }
+    }
 }

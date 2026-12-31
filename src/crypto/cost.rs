@@ -35,9 +35,13 @@ impl std::error::Error for HeavyKdf {}
 
 /// Refuse des réglages plus coûteux que le mode paranoïaque, en mémoire ou en
 /// calcul (mémoire × passes).
+///
+/// # Errors
+///
+/// Retourne le coût demandé s'il dépasse celui du mode paranoïaque.
 pub fn ensure_usual(params: &KdfParams) -> Result<(), HeavyKdf> {
     let max = KdfParams::paranoid();
-    let work = |p: &KdfParams| u64::from(p.memory_kib) * u64::from(p.iterations);
+    let work = |p: &KdfParams| u64::from(p.memory_kib).saturating_mul(p.iterations.into());
     if params.memory_kib <= max.memory_kib && work(params) <= work(&max) {
         return Ok(());
     }

@@ -10,6 +10,7 @@ use super::{CHUNK_SIZE, EncryptConfig};
 use crate::crypto::{cipher, kdf};
 use crate::format::ecc;
 use crate::format::header::{Flags, Header};
+use crate::util::to_u64;
 
 const GZIP_LEVEL: flate2::Compression = flate2::Compression::new(6);
 
@@ -66,7 +67,7 @@ fn encrypt_inner(
         if n == 0 {
             break;
         }
-        let plaintext = &buf[..n];
+        let plaintext = buf.get(..n).context("Lecture incohérente")?;
 
         // Chiffrement AEAD (standard ou cascade paranoïaque)
         let ciphertext = if header.flags.contains(Flags::PARANOID) {
@@ -83,7 +84,9 @@ fn encrypt_inner(
         };
 
         // Longueur du ciphertext original (avant RS, utile au décodage)
-        let ct_len_bytes = (ciphertext.len() as u32).to_le_bytes();
+        let ct_len_bytes = u32::try_from(ciphertext.len())
+            .context("Bloc chiffré trop long")?
+            .to_le_bytes();
 
         // MAC sur `ct_len` et ciphertext *pré-RS* : une corruption disque
         // réparée par la parité RS reste ainsi transparente pour le MAC global.
@@ -103,7 +106,7 @@ fn encrypt_inner(
         // Nonces incrémentaux pour éviter toute réutilisation entre chunks
         cipher::increment_nonce(&mut xchacha_nonce);
         cipher::increment_nonce(&mut aes_nonce);
-        chunk_index += 1;
+        chunk_index = chunk_index.checked_add(1).context("Trop de blocs")?;
     }
 
     // Tag d'authentification global (32 bytes)
@@ -137,7 +140,7 @@ impl<R> ProgressReader<R> {
 impl<R: Read> Read for ProgressReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.inner.read(buf)?;
-        self.pos += n as u64;
+        self.pos = self.pos.saturating_add(to_u64(n));
         if let Some(pb) = &self.pb {
             pb.set_position(self.pos);
         }
@@ -156,10 +159,10 @@ impl<R: Read> Read for ProgressReader<R> {
 fn read_full(reader: &mut impl Read, buf: &mut [u8]) -> Result<usize> {
     let mut total = 0;
     while total < buf.len() {
-        match reader.read(&mut buf[total..]) {
+        match reader.read(buf.get_mut(total..).unwrap_or_default()) {
             Ok(0) => break,
-            Ok(n) => total += n,
-            Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Ok(n) => total = total.saturating_add(n),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e.into()),
         }
     }

@@ -160,7 +160,7 @@ fn cancelled_operation_deletes_nothing() {
         let job = job(&dir, action, &options);
         job.cancel.request();
         let error = job.run(&ProgressBar::hidden()).unwrap_err();
-        assert!(job.message(&error).starts_with("Annulé, rien"));
+        assert!(Job::message(&error).starts_with("Annulé, rien"));
         assert_eq!(fs::read(dir.join("x")).unwrap(), b"dans d");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
@@ -177,7 +177,7 @@ fn real_error_is_shown_even_after_a_cancellation() {
     );
     job.cancel.request();
     let error = job.run(&ProgressBar::hidden()).unwrap_err();
-    assert!(job.message(&error).contains("Fichier inaccessible"));
+    assert!(Job::message(&error).contains("Fichier inaccessible"));
 }
 
 #[test]
@@ -190,8 +190,8 @@ fn cancelling_the_verification_keeps_both_files() {
     let job = job(&file, Action::Encrypt, &shredding());
     job.cancel.request();
     let encrypted = encrypted_path(&file);
-    let result = job.verify(&file, &encrypted, &job.encrypt_config());
-    let message = job.message(&result.unwrap_err());
+    let result = Job::verify(&file, &encrypted, &job.encrypt_config());
+    let message = Job::message(&result.unwrap_err());
     assert!(message.contains("a.txt.crypt"), "{message}");
     assert!(file.exists() && encrypted.exists());
 }

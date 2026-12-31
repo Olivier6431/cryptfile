@@ -38,8 +38,9 @@ impl App {
             for path in self.selection.paths().take(SHOWN) {
                 ui.label(egui::RichText::new(path.display().to_string()).strong());
             }
-            if self.selection.len() > SHOWN {
-                ui.strong(format!("et {} autres", self.selection.len() - SHOWN));
+            let others = self.selection.len().saturating_sub(SHOWN);
+            if others > 0 {
+                ui.strong(format!("et {others} autres"));
             }
             ui.add_space(6.0);
             ui.label(consequence);

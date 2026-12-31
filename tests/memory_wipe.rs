@@ -143,11 +143,11 @@ fn run(keyfile_path: &std::path::Path, learn: bool) {
     check("Argon2id");
     let subkeys = kdf::derive_subkeys(&master, &[9; 32]).unwrap();
     check("HKDF");
-    kdf::password_verification_hash(&master);
+    let _ = kdf::password_verification_hash(&master);
     check("vérification du mot de passe");
     let key = keyfile::hash_keyfiles_unordered(&[keyfile_path]).unwrap();
     check("keyfile");
-    keyfile::keyfile_verification_hash(&master.0, &key);
+    let _ = keyfile::keyfile_verification_hash(&master.0, &key);
     check("vérification du keyfile");
 
     if learn {

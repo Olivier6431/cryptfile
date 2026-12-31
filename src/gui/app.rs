@@ -10,6 +10,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use cryptfile::util::Cancel;
 
+use crate::generator::Generator;
 use crate::options::Options;
 use crate::selection::Selection;
 use crate::widgets::name;
@@ -59,6 +60,7 @@ impl Report {
     }
 }
 
+#[derive(Default)]
 pub(super) struct App {
     /// Fichiers et dossiers à traiter.
     pub(super) selection: Selection,
@@ -76,10 +78,7 @@ pub(super) struct App {
     /// Un des fichiers choisis a été refusé, car trop coûteux à ouvrir.
     pub(super) heavy: bool,
 
-    // Générateur de mot de passe
-    pub(super) gen_len: usize,
-    pub(super) gen_symbols: bool,
-    pub(super) generated_password: Option<Zeroizing<String>>,
+    pub(super) generator: Generator,
 
     /// Fenêtre de confirmation affichée avant une suppression.
     pub(super) confirming: bool,
@@ -87,27 +86,6 @@ pub(super) struct App {
     // Worker en cours + dernier résultat
     pub(super) worker: Option<Worker>,
     pub(super) report: Option<Report>,
-}
-
-impl Default for App {
-    fn default() -> Self {
-        Self {
-            selection: Selection::default(),
-            action: Action::default(),
-            password: Zeroizing::default(),
-            password_confirm: Zeroizing::default(),
-            show_password: false,
-            options: Options::default(),
-            keyfile_error: None,
-            heavy: false,
-            gen_len: 20,
-            gen_symbols: true,
-            generated_password: None,
-            confirming: false,
-            worker: None,
-            report: None,
-        }
-    }
 }
 
 impl eframe::App for App {
@@ -198,7 +176,7 @@ impl App {
         } = outcome;
         self.heavy |= heavy;
         let mut report = Report {
-            skipped: self.selection.len() - results.len(),
+            skipped: self.selection.len().saturating_sub(results.len()),
             repaired,
             ..Default::default()
         };
@@ -213,8 +191,8 @@ impl App {
         if report.is_success() {
             // Le mot de passe généré reste affiché s'il a servi : l'utilisateur
             // ne l'a peut-être pas encore noté.
-            if self.generated_password.as_ref() != Some(&self.password) {
-                self.generated_password = None;
+            if self.generator.password.as_ref() != Some(&self.password) {
+                self.generator.password = None;
             }
             self.password.zeroize();
             self.password_confirm.zeroize();

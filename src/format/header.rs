@@ -9,7 +9,7 @@
 //! reçoit 8 bytes de parité, permettant de réparer jusqu'à 4 bytes corrompus
 //! par bloc. Le layout ci-dessous décrit les bytes *avant* encodage RS.
 //! L'encodage étant systématique, les 128 premiers bytes (magic, version,
-//! flags, comment_len…) restent lisibles tels quels en tête de fichier.
+//! flags, `comment_len`…) restent lisibles tels quels en tête de fichier.
 //!
 //! ```text
 //! Offset  Taille  Champ
@@ -33,7 +33,7 @@
 //! 227+N   ---     Ciphertext (suivi du AUTH_TAG de 32 bytes à la fin)
 //! ```
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bitflags::bitflags;
 
 use crate::crypto::kdf::KdfParams;
@@ -111,10 +111,10 @@ pub struct Header {
     pub aes_nonce: [u8; 12],
 
     // Hashes de vérification (stockés en clair dans l'en-tête)
-    /// BLAKE3 keyed de la MasterKey (post-mix keyfiles) — détection rapide de
+    /// BLAKE3 keyed de la `MasterKey` (post-mix keyfiles) — détection rapide de
     /// mauvais mot de passe. Tester un mot de passe exige Argon2id + keyfiles.
     pub key_hash: [u8; 32],
-    /// BLAKE3 de la KeyfileKey, keyed par la clé maître pré-mix (zéros si
+    /// BLAKE3 de la `KeyfileKey`, keyed par la clé maître pré-mix (zéros si
     /// aucun keyfile). Tester un keyfile exige le mot de passe + Argon2id :
     /// aucun oracle hors-ligne sur l'un des facteurs pris isolément.
     pub keyfile_hash: [u8; 32],
@@ -122,6 +122,7 @@ pub struct Header {
 
 impl Header {
     /// Extrait les paramètres KDF pour reconstruire Argon2id lors du déchiffrement.
+    #[must_use]
     pub fn kdf_params(&self) -> KdfParams {
         KdfParams {
             memory_kib: self.argon2_mem_kib,
@@ -132,16 +133,22 @@ impl Header {
 
     /// Taille totale de cet en-tête sérialisé (header + checksum inclus),
     /// **avant** encodage Reed-Solomon.
+    #[must_use]
     pub fn serialized_size(&self) -> usize {
-        BASE_HEADER_SIZE + self.comment.len()
+        BASE_HEADER_SIZE.saturating_add(self.comment.len())
     }
 
     /// Taille de l'en-tête tel qu'écrit sur le disque (après encodage RS).
+    #[must_use]
     pub fn encoded_size(&self) -> usize {
-        self.serialized_size().div_ceil(ecc::DATA_BYTES) * ecc::ENCODED_BYTES
+        ecc::encoded_len(self.serialized_size())
     }
 
     /// Sérialise puis encode en Reed-Solomon pour l'écriture sur disque.
+    ///
+    /// # Errors
+    ///
+    /// Échoue si le commentaire dépasse [`MAX_COMMENT_LEN`].
     pub fn to_bytes_encoded(&self) -> Result<Vec<u8>> {
         Ok(ecc::encode_slice(&self.to_bytes()?))
     }
@@ -149,6 +156,10 @@ impl Header {
     // ── Sérialisation ──────────────────────────────────────────────────────────
 
     /// Sérialise en bytes et ajoute le checksum BLAKE3 en fin de buffer.
+    ///
+    /// # Errors
+    ///
+    /// Échoue si le commentaire dépasse [`MAX_COMMENT_LEN`].
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         anyhow::ensure!(
             self.comment.len() <= MAX_COMMENT_LEN,
@@ -168,7 +179,7 @@ impl Header {
 
         // Commentaire
         let comment_bytes = self.comment.as_bytes();
-        let comment_len = comment_bytes.len() as u32;
+        let comment_len = u32::try_from(comment_bytes.len()).context("Commentaire trop long")?;
         buf.extend_from_slice(&comment_len.to_le_bytes());
         buf.extend_from_slice(comment_bytes);
 

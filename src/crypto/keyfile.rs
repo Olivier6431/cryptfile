@@ -1,8 +1,8 @@
 //! Traitement des keyfiles.
 //!
-//! Un keyfile est un fichier quelconque dont le contenu est haché et XORé dans
-//! la clé maître, ajoutant un facteur d'authentification indépendant du mot de
-//! passe (2FA physique).
+//! Un keyfile est un fichier quelconque dont le contenu est haché, puis combiné
+//! par XOR à la clé maître. Il ajoute un facteur d'authentification indépendant
+//! du mot de passe (2FA physique).
 //!
 //! Deux modes :
 //! - **Ordonné** : SHA3-256 incrémental sur `longueur ‖ contenu` de chaque
@@ -24,12 +24,14 @@ use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 use crate::crypto::secret::{Secret, with_clean_stack};
+use crate::util::to_u64;
 
 /// Clé dérivée des keyfiles (32 bytes), en mémoire verrouillée et zéroïsée.
 pub struct KeyfileKey(pub Secret<32>);
 
 impl KeyfileKey {
     /// Retourne `true` si la clé est entièrement nulle (aucun keyfile fourni).
+    #[must_use]
     pub fn is_zero(&self) -> bool {
         self.0.iter().all(|&b| b == 0)
     }
@@ -44,6 +46,10 @@ pub const GENERATED_LEN: usize = 32;
 ///
 /// Ne remplace jamais un fichier existant. Le fichier est synchronisé sur le
 /// disque avant le retour : le perdre rendrait les données irrécupérables.
+///
+/// # Errors
+///
+/// Échoue si le fichier ne peut pas être créé, écrit ou synchronisé.
 pub fn generate_keyfile(dir: &Path) -> Result<PathBuf> {
     let mut content = Zeroizing::new([0u8; GENERATED_LEN]);
     let mut suffix = [0u8; 4];
@@ -78,6 +84,10 @@ pub fn generate_keyfile(dir: &Path) -> Result<PathBuf> {
 /// l'encodage est injectif, deux découpages différents des mêmes bytes
 /// (ex. `("ab", "c")` vs `("a", "bc")`) donnent des clés différentes.
 /// Changer l'ordre des fichiers donne aussi un hash différent.
+///
+/// # Errors
+///
+/// Échoue si un keyfile est illisible, vide, ou change pendant la lecture.
 pub fn hash_keyfiles_ordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
     with_clean_stack(|| hash_ordered(paths))
 }
@@ -110,12 +120,16 @@ fn hash_ordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
 /// et un doublon ne peut rien annuler. Les keyfiles au contenu identique
 /// sont néanmoins rejetés : un doublon n'ajoute aucune entropie et signale
 /// une erreur d'utilisation.
+///
+/// # Errors
+///
+/// Échoue si un keyfile est illisible ou vide, ou si deux ont le même contenu.
 pub fn hash_keyfiles_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
     with_clean_stack(|| hash_unordered(paths))
 }
 
 fn hash_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
-    let mut hashes: Vec<(Secret<32>, std::path::PathBuf)> = Vec::new();
+    let mut known: Vec<(Secret<32>, PathBuf)> = Vec::new();
 
     for path in paths {
         let path = path.as_ref();
@@ -124,22 +138,22 @@ fn hash_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
         absorb(&mut hasher, file, path)?;
         let hash = Secret::<32>::new(hasher.finalize().into());
 
-        if let Some((_, first)) = hashes.iter().find(|(h, _)| **h == *hash) {
+        if let Some((_, first)) = known.iter().find(|(h, _)| **h == *hash) {
             anyhow::bail!(
                 "Fichiers-clés au contenu identique : {} et {} — retirez le doublon.",
                 first.display(),
                 path.display()
             );
         }
-        hashes.push((hash, path.to_path_buf()));
+        known.push((hash, path.to_path_buf()));
     }
 
     // Tri sur le hash : rend la combinaison indépendante de l'ordre fourni,
     // avec un encodage injectif (hashes de taille fixe concaténés).
-    hashes.sort_unstable_by_key(|(hash, _)| **hash);
+    known.sort_unstable_by_key(|(hash, _)| **hash);
 
     let mut hasher = Sha3_256::new();
-    for (hash, _) in &hashes {
+    for (hash, _) in &known {
         hasher.update(&hash[..]);
     }
     let digest: [u8; 32] = hasher.finalize().into();
@@ -159,13 +173,14 @@ pub fn mix_into_master(master: &mut [u8; 32], keyfile_key: &KeyfileKey) {
     }
 }
 
-/// Hash de vérification de la KeyfileKey stocké dans l'en-tête.
+/// Hash de vérification de la [`KeyfileKey`] stocké dans l'en-tête.
 ///
 /// La clé de vérification est dérivée de la clé maître **pré-mix** (issue du
 /// mot de passe via Argon2id) : tester un keyfile candidat exige donc le mot
 /// de passe ET le travail Argon2id complet. Avec une clé constante publique,
 /// le hash stocké en clair serait un oracle hors-ligne permettant de tester
 /// des keyfiles devinables instantanément.
+#[must_use]
 pub fn keyfile_verification_hash(master_premix: &[u8; 32], keyfile_key: &KeyfileKey) -> [u8; 32] {
     with_clean_stack(|| {
         let verify_key = blake3::keyed_hash(
@@ -195,7 +210,7 @@ fn open_keyfile(path: &Path) -> Result<(File, u64)> {
 /// Mémoire constante, quelle que soit la taille du keyfile.
 fn absorb(hasher: &mut Sha3_256, mut file: File, path: &Path) -> Result<u64> {
     let mut buf = Zeroizing::new(vec![0u8; 64 * 1024]);
-    let mut total = 0;
+    let mut total = 0u64;
     loop {
         let n = match file.read(&mut buf) {
             Ok(0) => return Ok(total),
@@ -207,8 +222,8 @@ fn absorb(hasher: &mut Sha3_256, mut file: File, path: &Path) -> Result<u64> {
                 });
             }
         };
-        hasher.update(&buf[..n]);
-        total += n as u64;
+        hasher.update(buf.get(..n).context("Lecture incohérente")?);
+        total = total.saturating_add(to_u64(n));
     }
 }
 

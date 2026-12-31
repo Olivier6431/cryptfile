@@ -101,8 +101,9 @@ fn ui_repaired(ui: &mut egui::Ui, files: &[String]) {
     for file in files.iter().take(SHOWN_REPAIRED) {
         ui.label(file);
     }
-    if files.len() > SHOWN_REPAIRED {
-        ui.label(format!("et {} autres", files.len() - SHOWN_REPAIRED));
+    let others = files.len().saturating_sub(SHOWN_REPAIRED);
+    if others > 0 {
+        ui.label(format!("et {others} autres"));
     }
     ui.label(
         "Le disque ou la clé USB est peut-être en train de s'user. Faites une copie \

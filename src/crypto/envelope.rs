@@ -38,7 +38,7 @@
 //! déniable privilégie donc la dissimulation à la résilience ; pour un fichier
 //! critique à archiver longtemps, préférer le mode normal avec Reed-Solomon.
 
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 
 use anyhow::Result;
 use chacha20::XChaCha20;
@@ -58,7 +58,7 @@ pub const SALT_LEN: usize = 32;
 /// Taille du nonce XChaCha20 de l'enveloppe.
 pub const NONCE_LEN: usize = 24;
 /// Surcoût total de l'enveloppe en tête de fichier.
-pub const OVERHEAD: u64 = (SALT_LEN + NONCE_LEN) as u64;
+pub const OVERHEAD: usize = SALT_LEN + NONCE_LEN;
 
 /// Étiquette de séparation de domaine de la clé d'enveloppe.
 const KEY_LABEL: &[u8] = b"cryptfile-v2-deniable-envelope";
@@ -78,6 +78,10 @@ fn envelope_params() -> KdfParams {
 }
 
 /// Refuse un fichier intérieur dont la dérivation coûte plus que l'enveloppe.
+///
+/// # Errors
+///
+/// Échoue si `inner` dépasse le mode paranoïaque.
 pub fn ensure_covers(inner: &KdfParams) -> Result<()> {
     let max = KdfParams::paranoid();
     anyhow::ensure!(
@@ -92,12 +96,16 @@ pub fn ensure_covers(inner: &KdfParams) -> Result<()> {
 /// Début d'enveloppe à écrire tel quel, et cipher à appliquer à la suite.
 pub struct Sealed {
     /// Sel et nonce, à écrire en clair au début du fichier.
-    pub prefix: [u8; OVERHEAD as usize],
+    pub prefix: [u8; OVERHEAD],
     /// Flux qui chiffre la suite du fichier.
     pub cipher: Box<XChaCha20>,
 }
 
 /// Prépare une nouvelle enveloppe, avec un sel et un nonce aléatoires.
+///
+/// # Errors
+///
+/// Échoue si la dérivation de clé échoue, par exemple faute de mémoire.
 pub fn seal(password: &[u8], keyfile_key: Option<&KeyfileKey>) -> Result<Sealed> {
     let mut salt = [0u8; SALT_LEN];
     let mut nonce = [0u8; NONCE_LEN];
@@ -107,7 +115,7 @@ pub fn seal(password: &[u8], keyfile_key: Option<&KeyfileKey>) -> Result<Sealed>
     let master = kdf::derive_master_key(password, &salt, &envelope_params())?;
     let key = envelope_key(&master, &salt, keyfile_key)?;
 
-    let mut prefix = [0u8; OVERHEAD as usize];
+    let mut prefix = [0u8; OVERHEAD];
     prefix[..SALT_LEN].copy_from_slice(&salt);
     prefix[SALT_LEN..].copy_from_slice(&nonce);
     Ok(Sealed {
@@ -120,6 +128,11 @@ pub fn seal(password: &[u8], keyfile_key: Option<&KeyfileKey>) -> Result<Sealed>
 ///
 /// `keyfile_keys` liste les combinaisons à essayer (l'ordre des keyfiles n'est
 /// pas connu à ce stade). `is_header` reconnaît le premier bloc déchiffré.
+///
+/// # Errors
+///
+/// Échoue si la dérivation de clé échoue. Une enveloppe qui ne s'ouvre pas donne
+/// `Ok(None)`.
 pub fn open(
     password: &[u8],
     salt: &[u8; SALT_LEN],
@@ -167,6 +180,8 @@ fn envelope_key(
 }
 
 /// Sur le tas : déplacer le cipher ne copie pas son état, qui contient la clé.
+// Un retour direct copierait l'état sur la pile.
+#[allow(clippy::unnecessary_box_returns)]
 fn new_cipher(key: &Secret<32>, nonce: &[u8; NONCE_LEN]) -> Box<XChaCha20> {
     with_clean_stack(|| Box::new(XChaCha20::new((&**key).into(), nonce.into())))
 }
@@ -215,6 +230,10 @@ impl<R: Read> CipherReader<R> {
 impl<R: Read + Seek> CipherReader<R> {
     /// Reprend la lecture du début : `start` est la position du premier octet
     /// chiffré dans `inner`.
+    ///
+    /// # Errors
+    ///
+    /// Échoue si `inner` ne peut pas revenir à `start`.
     pub fn restart(&mut self, start: u64) -> std::io::Result<()> {
         self.inner.seek(SeekFrom::Start(start))?;
         self.cipher.try_seek(0u64).map_err(std::io::Error::other)
@@ -224,7 +243,8 @@ impl<R: Read + Seek> CipherReader<R> {
 impl<R: Read> Read for CipherReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.inner.read(buf)?;
-        self.cipher.apply_keystream(&mut buf[..n]);
+        let read = buf.get_mut(..n).ok_or(ErrorKind::InvalidData)?;
+        self.cipher.apply_keystream(read);
         Ok(n)
     }
 }

@@ -24,6 +24,11 @@ use crate::util::Cancel;
 ///
 /// À appeler avant de supprimer `source`. `config` est la configuration
 /// utilisée pour chiffrer.
+///
+/// # Errors
+///
+/// Échoue si le fichier ne s'ouvre pas, est déjà abîmé ou diffère de `source`, ou si
+/// l'opération est annulée.
 pub fn verify_encrypted(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> {
     check(source, encrypted, config).with_context(|| {
         format!(
@@ -36,6 +41,10 @@ pub fn verify_encrypted(source: &Path, encrypted: &Path, config: &EncryptConfig)
 /// Refuse de supprimer `source` si elle contient un des keyfiles.
 ///
 /// Le fichier chiffré deviendrait indéchiffrable.
+///
+/// # Errors
+///
+/// Échoue si un keyfile est dans `source`, ou si un chemin est inaccessible.
 pub fn ensure_keyfiles_outside(source: &Path, keyfiles: &[PathBuf]) -> Result<()> {
     let root = fs::canonicalize(source)
         .with_context(|| format!("Impossible d'accéder à : {}", source.display()))?;
@@ -66,27 +75,28 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
 
     let mut reader = Input::open(encrypted, &config)?;
     let size = reader.size();
-    let (header, chunks_len, mut repaired) = decrypt::read_header(&mut reader, size)?;
+    let (header, chunks_len, repaired) = decrypt::read_header(&mut reader, size)?;
     let subkeys = decrypt::derive_subkeys(&header, &config)?;
     let compressed = header.flags.contains(Flags::COMPRESSED);
 
     if !header.flags.contains(Flags::ARCHIVE) {
         let mut found = blake3::Hasher::new();
-        if compressed {
+        let repaired_chunks = if compressed {
             let mut gz = flate2::write::GzDecoder::new(&mut found);
-            repaired +=
+            let repaired_chunks =
                 decrypt_chunks(&mut reader, &mut gz, chunks_len, &header, &subkeys, cancel)?;
             gz.finish().context("Décompression gzip échouée")?;
+            repaired_chunks
         } else {
-            repaired += decrypt_chunks(
+            decrypt_chunks(
                 &mut reader,
                 &mut found,
                 chunks_len,
                 &header,
                 &subkeys,
                 cancel,
-            )?;
-        }
+            )?
+        };
         let mut expected = blake3::Hasher::new();
         let file =
             File::open(source).with_context(|| format!("Ouverture de : {}", source.display()))?;
@@ -98,7 +108,7 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
             found.finalize() == expected.finalize(),
             "Le contenu chiffré diffère de la source"
         );
-        return ensure_intact(repaired);
+        return ensure_intact(repaired.saturating_add(repaired_chunks));
     }
 
     // Dossier : le tar déchiffré passe par un pipe, sans toucher le disque.
@@ -123,12 +133,12 @@ fn check(source: &Path, encrypted: &Path, config: &EncryptConfig) -> Result<()> 
         // Vider le pipe, même après une différence : le déchiffrement va ainsi
         // jusqu'au MAC global, et son erreur éventuelle est la vraie cause.
         let drained = std::io::copy(&mut pipe_reader, &mut std::io::sink());
-        repaired += decryption
+        let repaired_chunks = decryption
             .join()
             .map_err(|_| anyhow::anyhow!("Panic du thread de déchiffrement"))??;
         drained.context("Lecture de l'archive déchiffrée")?;
         comparison?;
-        ensure_intact(repaired)
+        ensure_intact(repaired.saturating_add(repaired_chunks))
     })
 }
 

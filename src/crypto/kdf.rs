@@ -1,8 +1,11 @@
 //! Dérivation de clé : Argon2id + HKDF-SHA3-256.
 //!
 //! Flux :
-//!   password + salt  →  Argon2id  →  MasterKey (32 bytes)
-//!   MasterKey + salt →  HKDF      →  SubKeys { chacha_key, aes_key, mac_key }
+//!
+//! ```text
+//! password + salt  →  Argon2id  →  MasterKey (32 bytes)
+//! MasterKey + salt →  HKDF      →  SubKeys { chacha_key, aes_key, mac_key }
+//! ```
 
 use anyhow::Result;
 use argon2::{Algorithm, Argon2, Block, Params, Version};
@@ -54,6 +57,7 @@ pub struct KdfParams {
 
 impl KdfParams {
     /// Réglages par défaut.
+    #[must_use]
     pub fn standard() -> Self {
         Self {
             memory_kib: STD_MEMORY_KIB,
@@ -63,6 +67,7 @@ impl KdfParams {
     }
 
     /// Réglages du mode paranoïaque.
+    #[must_use]
     pub fn paranoid() -> Self {
         Self {
             memory_kib: PAR_MEMORY_KIB,
@@ -72,6 +77,10 @@ impl KdfParams {
     }
 
     /// Vérifie que les paramètres sont dans des bornes saines.
+    ///
+    /// # Errors
+    ///
+    /// Échoue si un réglage est nul, trop petit ou au-delà des bornes absolues.
     pub fn validate(&self) -> Result<()> {
         anyhow::ensure!(
             (1..=MAX_PARALLELISM).contains(&self.parallelism),
@@ -84,7 +93,7 @@ impl KdfParams {
             self.iterations
         );
         // Argon2 impose memory >= 8 × parallelism.
-        let min_memory = 8 * self.parallelism;
+        let min_memory = self.parallelism.saturating_mul(8);
         anyhow::ensure!(
             (min_memory..=MAX_MEMORY_KIB).contains(&self.memory_kib),
             "Mémoire Argon2id invalide : {} Kio (attendu {min_memory}..={MAX_MEMORY_KIB})",
@@ -102,9 +111,9 @@ impl KdfParams {
 /// zéroïsé à la libération.
 pub struct MasterKey(pub Secret<32>);
 
-/// Sous-clés dérivées de la MasterKey via HKDF-SHA3-256 (96 bytes au total).
+/// Sous-clés dérivées de la [`MasterKey`] via HKDF-SHA3-256 (96 bytes au total).
 ///
-/// Layout HKDF :  [0..32] chacha_key  |  [32..64] aes_key  |  [64..96] mac_key
+/// Layout HKDF :  `[0..32] chacha_key  |  [32..64] aes_key  |  [64..96] mac_key`
 ///
 /// Chaque sous-clé réside en mémoire verrouillée et zéroïsée (voir [`Secret`]).
 pub struct SubKeys {
@@ -122,6 +131,10 @@ pub struct SubKeys {
 ///
 /// `salt` doit être un sel aléatoire de 32 bytes (généré une seule fois par
 /// fichier et stocké dans l'en-tête).
+///
+/// # Errors
+///
+/// Échoue si Argon2id refuse `params` ou si la mémoire manque.
 pub fn derive_master_key(
     password: &[u8],
     salt: &[u8; 32],
@@ -162,9 +175,13 @@ pub fn derive_master_key(
 /// Dérive les sous-clés depuis la clé maître via HKDF-SHA3-256.
 ///
 /// Produit 96 bytes :
-/// - 32 pour chacha_key  (XChaCha20-Poly1305)
-/// - 32 pour aes_key     (AES-256-GCM, mode paranoïaque)
-/// - 32 pour mac_key     (BLAKE3 keyed hash global)
+/// - 32 pour `chacha_key` (XChaCha20-Poly1305)
+/// - 32 pour `aes_key` (AES-256-GCM, mode paranoïaque)
+/// - 32 pour `mac_key` (BLAKE3 keyed hash global)
+///
+/// # Errors
+///
+/// Échoue si HKDF refuse la longueur demandée, ce qui n'arrive pas avec 96 bytes.
 pub fn derive_subkeys(master_key: &MasterKey, hkdf_salt: &[u8; 32]) -> Result<SubKeys> {
     // Étiquette de séparation de domaine : identifiant fixe du protocole,
     // indépendant de la version du format de fichier (« v1 » ≠ format v2).
@@ -175,10 +192,11 @@ pub fn derive_subkeys(master_key: &MasterKey, hkdf_salt: &[u8; 32]) -> Result<Su
     })
     .map_err(|_| anyhow::anyhow!("HKDF expand échoué"))?;
 
+    let okm: &[u8; 96] = &okm;
     Ok(SubKeys {
         chacha_key: Secret::from_slice(&okm[..32]),
         aes_key: Secret::from_slice(&okm[32..64]),
-        mac_key: Secret::from_slice(&okm[64..96]),
+        mac_key: Secret::from_slice(&okm[64..]),
     })
 }
 
@@ -186,6 +204,7 @@ pub fn derive_subkeys(master_key: &MasterKey, hkdf_salt: &[u8; 32]) -> Result<Su
 ///
 /// Permet de détecter rapidement un mauvais mot de passe sans déchiffrer.
 /// Ne compromet pas la sécurité : l'attaquant doit quand même passer par Argon2id.
+#[must_use]
 pub fn password_verification_hash(master_key: &MasterKey) -> [u8; 32] {
     // « v1 » : étiquette de domaine fixe du protocole, pas la version du format.
     with_clean_stack(|| {

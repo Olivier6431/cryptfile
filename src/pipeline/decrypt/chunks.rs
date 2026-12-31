@@ -11,9 +11,9 @@ use crate::crypto::{cipher, kdf};
 use crate::format::ecc;
 use crate::format::header::{Flags, Header};
 use crate::pipeline::encrypt::{CHUNK_SIZE, CT_LEN_RS_BYTES};
-use crate::util::Cancel;
+use crate::util::{Cancel, to_u64};
 
-/// Un bloc légitime ne dépasse jamais CHUNK_SIZE plus deux tags AEAD (cascade
+/// Un bloc légitime ne dépasse jamais `CHUNK_SIZE` plus deux tags AEAD (cascade
 /// paranoïaque). Évite une allocation géante sur un fichier forgé.
 const MAX_CT_LEN: usize = CHUNK_SIZE + 2 * cipher::AEAD_TAG_SIZE;
 
@@ -70,7 +70,7 @@ impl Progress<'_> {
     /// Appelé après chaque bloc. Échoue si l'opération est annulée.
     fn advance(&self, consumed: u64) -> Result<()> {
         if let Some(bar) = self.bar {
-            bar.set_position(self.start + consumed / 2);
+            bar.set_position(self.start.saturating_add(consumed / 2));
         }
         if let Some(cancel) = self.cancel {
             cancel.check()?;
@@ -126,18 +126,23 @@ impl<'a, R: Read> ChunkReader<'a, R> {
         }
 
         let len_buf = self.read_length()?;
-        let ct_len = u32::from_le_bytes(len_buf) as usize;
-        anyhow::ensure!(
-            ct_len <= MAX_CT_LEN,
-            "Chunk invalide (ct_len = {ct_len} bytes, max {MAX_CT_LEN}) : fichier corrompu ou forgé"
-        );
+        let raw_len = u32::from_le_bytes(len_buf);
+        let ct_len = usize::try_from(raw_len)
+            .ok()
+            .filter(|&len| len <= MAX_CT_LEN)
+            .with_context(|| {
+                format!(
+                    "Chunk invalide (ct_len = {raw_len} bytes, max {MAX_CT_LEN}) : \
+                     fichier corrompu ou forgé"
+                )
+            })?;
         let ciphertext = self.read_data(ct_len)?;
 
         // Sur le ciphertext *pré-RS* (identique au chiffrement) : une
         // corruption réparée par RS n'invalide pas le MAC.
         self.mac.update(&len_buf);
         self.mac.update(&ciphertext);
-        self.index += 1;
+        self.index = self.index.checked_add(1).context("Trop de blocs")?;
         Ok(Some(ciphertext))
     }
 
@@ -146,27 +151,27 @@ impl<'a, R: Read> ChunkReader<'a, R> {
         if !self.header.flags.contains(Flags::REED_SOLOMON) {
             let mut buf = [0u8; 4];
             self.reader.read_exact(&mut buf).context("Lecture ct_len")?;
-            self.consumed += 4;
+            self.consume(buf.len());
             return Ok(buf);
         }
         let mut encoded = [0u8; CT_LEN_RS_BYTES];
         self.reader
             .read_exact(&mut encoded)
             .context("Lecture ct_len (RS)")?;
-        self.consumed += encoded.len() as u64;
+        self.consume(encoded.len());
         let (decoded, repaired) = ecc::decode_short(&encoded)
             .with_context(|| format!("ct_len irrécupérable (chunk {})", self.index))?;
-        self.repaired += usize::from(repaired);
+        self.repaired = self.repaired.saturating_add(usize::from(repaired));
         decoded
             .try_into()
             .map_err(|_| anyhow::anyhow!("ct_len décodé de taille inattendue"))
     }
 
-    /// Avec RS : ⌈ct_len / 128⌉ × 136 bytes à décoder. Sinon ct_len bytes.
+    /// Avec RS : `⌈ct_len / 128⌉ × 136` bytes à décoder. Sinon `ct_len` bytes.
     fn read_data(&mut self, ct_len: usize) -> Result<Vec<u8>> {
         let rs_enabled = self.header.flags.contains(Flags::REED_SOLOMON);
         let data_len = if rs_enabled {
-            ct_len.div_ceil(ecc::DATA_BYTES) * ecc::ENCODED_BYTES
+            ecc::encoded_len(ct_len)
         } else {
             ct_len
         };
@@ -174,17 +179,23 @@ impl<'a, R: Read> ChunkReader<'a, R> {
         self.reader
             .read_exact(&mut data)
             .context("Lecture chunk encodé")?;
-        self.consumed += data_len as u64;
+        self.consume(data_len);
         if !rs_enabled {
             return Ok(data);
         }
         // Irréparable : on continue avec les bytes bruts, le MAC global et
         // l'AEAD trancheront.
         let mut decoded = ecc::decode_slice(&data).context("Décodage RS échoué")?;
-        self.repaired += decoded.repaired_blocks.len();
-        self.corrupt += decoded.corrupt_blocks.len();
+        self.repaired = self.repaired.saturating_add(decoded.repaired_blocks.len());
+        self.corrupt = self.corrupt.saturating_add(decoded.corrupt_blocks.len());
         decoded.data.truncate(ct_len);
         Ok(decoded.data)
+    }
+
+    /// Compte `len` bytes lus. Au maximum, la lecture des blocs s'arrête et le MAC
+    /// tranche.
+    fn consume(&mut self, len: usize) {
+        self.consumed = self.consumed.saturating_add(to_u64(len));
     }
 
     fn check_tag(&mut self) -> Result<()> {

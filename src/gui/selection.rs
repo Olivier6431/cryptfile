@@ -157,7 +157,9 @@ impl App {
             .auto_shrink([false, true])
             .show_rows(ui, row_height, count, |ui, rows| {
                 for i in rows {
-                    let source = &self.selection.sources[i];
+                    let Some(source) = self.selection.sources.get(i) else {
+                        continue;
+                    };
                     ui.horizontal(|ui| {
                         if ui
                             .add_enabled(self.worker.is_none(), egui::Button::new("Retirer"))

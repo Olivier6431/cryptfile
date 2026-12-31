@@ -11,11 +11,13 @@ use anyhow::{Context, Result};
 use rand::RngCore;
 
 /// Vrai si `path` porte l'extension `.crypt`.
+#[must_use]
 pub fn is_encrypted(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "crypt")
 }
 
 /// `file.txt` → `file.txt.crypt`
+#[must_use]
 pub fn encrypted_path(input: &Path) -> PathBuf {
     let mut path = input.as_os_str().to_owned();
     path.push(".crypt");
@@ -23,6 +25,7 @@ pub fn encrypted_path(input: &Path) -> PathBuf {
 }
 
 /// `file.txt` → `file.txt.bin`, qui ne révèle pas l'usage de cryptfile.
+#[must_use]
 pub fn neutral_path(input: &Path) -> PathBuf {
     let mut path = input.as_os_str().to_owned();
     path.push(".bin");
@@ -32,6 +35,7 @@ pub fn neutral_path(input: &Path) -> PathBuf {
 /// `file.txt.crypt` → `file.txt`  |  `other` → `other.dec`
 ///
 /// `file.txt.bin`, le nom donné par [`neutral_path`], redevient `file.txt`.
+#[must_use]
 pub fn decrypted_path(input: &Path) -> PathBuf {
     let is_neutral = input.extension().is_some_and(|e| e == "bin")
         && input.with_extension("").extension().is_some();
@@ -47,7 +51,7 @@ pub fn available_path(path: &Path, to_output: impl Fn(&Path) -> PathBuf) -> Path
     let mut output = to_output(path);
     let mut number = 0u64;
     while ensure_available(&output, false).is_err() {
-        number += 1;
+        number = number.saturating_add(1);
         let mut name = stem.to_owned();
         name.push(format!(" ({number})"));
         if let Some(extension) = path.extension() {
@@ -62,6 +66,10 @@ pub fn available_path(path: &Path, to_output: impl Fn(&Path) -> PathBuf) -> Path
 /// Refuse une sortie qui désigne le même fichier que l'entrée.
 ///
 /// Le refus vaut même avec l'écrasement autorisé : la source serait perdue.
+///
+/// # Errors
+///
+/// Échoue si les deux chemins désignent le même fichier.
 pub fn ensure_distinct(input: &Path, output: &Path) -> Result<()> {
     if let (Ok(a), Ok(b)) = (fs::canonicalize(input), fs::canonicalize(output)) {
         anyhow::ensure!(
@@ -74,6 +82,10 @@ pub fn ensure_distinct(input: &Path, output: &Path) -> Result<()> {
 }
 
 /// Refuse une sortie déjà présente, sauf si `overwrite` est vrai.
+///
+/// # Errors
+///
+/// Échoue si `output` existe et que `overwrite` est faux.
 pub fn ensure_available(output: &Path, overwrite: bool) -> Result<()> {
     // `symlink_metadata` détecte aussi un lien symbolique cassé.
     if !overwrite && fs::symlink_metadata(output).is_ok() {

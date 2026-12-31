@@ -3,7 +3,7 @@
 //! ## Ce que cette fonction fait
 //!
 //! 1. **Écrase une fois** le contenu du fichier avec des octets aléatoires
-//!    cryptographiquement sûrs (OsRng), puis appelle `fsync`.
+//!    cryptographiquement sûrs (`OsRng`), puis appelle `fsync`.
 //! 2. **Tronque** le fichier à 0 octet (retire la référence à la taille réelle).
 //! 3. **Renomme** avec un nom de 16 hex aléatoires (masque le nom dans le répertoire).
 //! 4. **Supprime** le fichier.
@@ -48,8 +48,7 @@ use anyhow::{Context, Result};
 use indicatif::ProgressBar;
 use rand::RngCore;
 
-/// Taille de chaque bloc d'écriture lors de l'écrasement.
-const WRITE_CHUNK: usize = 64 * 1024; // 64 KiB
+use super::write_random;
 
 /// Nombre de passes d'écrasement : **1**.
 ///
@@ -61,11 +60,19 @@ pub const OVERWRITE_PASSES: usize = 1;
 /// Supprime `path` avec les meilleures garanties possibles au niveau fichier.
 ///
 /// Voir la documentation du module pour les limitations inhérentes.
+///
+/// # Errors
+///
+/// Échoue si `path` n'est pas un fichier, ou ne peut pas être écrasé ou supprimé.
 pub fn secure_delete(path: &Path) -> Result<()> {
     secure_delete_with_progress(path, None)
 }
 
 /// Variante avec barre de progression.
+///
+/// # Errors
+///
+/// Mêmes cas que [`secure_delete`].
 pub fn secure_delete_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Result<()> {
     let meta =
         fs::metadata(path).with_context(|| format!("Fichier inaccessible : {}", path.display()))?;
@@ -106,6 +113,10 @@ pub fn secure_delete_with_progress(path: &Path, pb: Option<&ProgressBar>) -> Res
 ///
 /// Un lien est retiré sans toucher à ce qu'il désigne. Échoue s'il reste un
 /// fichier : rien d'autre que des dossiers vides et des liens n'est supprimé.
+///
+/// # Errors
+///
+/// Échoue s'il reste un fichier, ou si un dossier ne peut pas être supprimé.
 pub fn remove_empty_tree(dir: &Path) -> Result<()> {
     for entry in walkdir::WalkDir::new(dir).contents_first(true) {
         let entry = entry.with_context(|| format!("Parcours de : {}", dir.display()))?;
@@ -160,21 +171,12 @@ fn overwrite_random(path: &Path, file_size: u64, pb: Option<&ProgressBar>) -> Re
     file.seek(SeekFrom::Start(0))
         .context("Seek début de fichier")?;
 
-    let mut buf = vec![0u8; WRITE_CHUNK];
-    let mut rng = rand::rngs::OsRng;
-    let mut remaining = file_size;
-
-    while remaining > 0 {
-        let n = (remaining as usize).min(WRITE_CHUNK);
-        rng.fill_bytes(&mut buf[..n]);
-        file.write_all(&buf[..n])
-            .context("Écriture aléatoire échouée")?;
-        remaining -= n as u64;
-
+    write_random(&mut file, file_size, |written| {
         if let Some(pb) = pb {
-            pb.inc(n as u64);
+            pb.inc(written);
         }
-    }
+    })
+    .context("Écriture aléatoire échouée")?;
 
     file.flush()?;
     // Force l'écriture sur le support physique. Sur SSD, le contrôleur peut
@@ -199,7 +201,7 @@ fn anonymous_path(path: &Path) -> PathBuf {
     let mut rng = rand::rngs::OsRng;
     let mut bytes = [0u8; 8];
     rng.fill_bytes(&mut bytes);
-    let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let name = format!("{:016x}", u64::from_le_bytes(bytes));
 
     path.parent().unwrap_or_else(|| Path::new(".")).join(name)
 }

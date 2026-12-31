@@ -10,6 +10,7 @@ use crate::crypto::envelope::{self, NONCE_LEN, OVERHEAD, SALT_LEN};
 use crate::crypto::keyfile::{self, KeyfileKey};
 use crate::format::ecc;
 use crate::format::header::MAGIC;
+use crate::util::to_u64;
 
 /// Cherche le cipher qui ouvre l'enveloppe lue au début de `source`.
 pub(super) fn open(
@@ -18,7 +19,7 @@ pub(super) fn open(
     config: &DecryptConfig,
 ) -> Result<Box<XChaCha20>> {
     anyhow::ensure!(
-        input_size > OVERHEAD + ecc::ENCODED_BYTES as u64,
+        input_size > to_u64(OVERHEAD + ecc::ENCODED_BYTES),
         "Pas un fichier cryptfile (magic absent) et trop court pour une enveloppe déniable"
     );
     let mut salt = [0u8; SALT_LEN];

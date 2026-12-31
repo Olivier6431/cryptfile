@@ -27,7 +27,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::crypto::{cost, kdf, keyfile};
 use crate::format::header::{Flags, Header};
 use crate::pipeline::output;
-use crate::util::Cancel;
+use crate::util::{Cancel, to_u64};
 
 use chunks::{PlainReader, Progress, authenticate_chunks};
 use input::Input;
@@ -53,6 +53,9 @@ pub struct DecryptConfig {
     pub cancel: Cancel,
 }
 
+/// Taille du tag d'authentification global, en fin de fichier.
+const AUTH_TAG_SIZE: u64 = 32;
+
 // ─── Point d'entrée public ────────────────────────────────────────────────────
 
 /// Déchiffre `input` vers `output`.
@@ -67,6 +70,12 @@ pub struct DecryptConfig {
 ///
 /// Retourne le nombre de blocs réparés : s'il n'est pas nul, `input` est abîmé,
 /// mais son contenu a été restitué sans perte.
+///
+/// # Errors
+///
+/// Échoue si le mot de passe ou un keyfile est faux, si `input` est altéré, illisible
+/// ou trop coûteux à ouvrir, si `output` existe déjà ou ne peut pas être écrit, ou si
+/// l'opération est annulée.
 pub fn decrypt(
     input: &Path,
     output: &Path,
@@ -76,7 +85,7 @@ pub fn decrypt(
     output::ensure_distinct(input, output)?;
     let mut input = Input::open(input, config)?;
     let size = input.size();
-    let (header, chunks_len, mut repaired) = read_header(&mut input, size)?;
+    let (header, chunks_len, repaired) = read_header(&mut input, size)?;
     let is_archive = header.flags.contains(Flags::ARCHIVE);
     let compressed = header.flags.contains(Flags::COMPRESSED);
 
@@ -95,7 +104,7 @@ pub fn decrypt(
         start: 0,
         cancel: Some(&config.cancel),
     };
-    repaired += authenticate_chunks(&mut input, chunks_len, &header, &subkeys, first)
+    let repaired_chunks = authenticate_chunks(&mut input, chunks_len, &header, &subkeys, first)
         .context("Vérification échouée")?;
 
     // ── Seconde lecture : déchiffrer directement vers la sortie ───────────
@@ -113,7 +122,7 @@ pub fn decrypt(
     } else {
         restore::restore_file(plain, compressed, output, config.overwrite)?;
     }
-    Ok(repaired)
+    Ok(repaired.saturating_add(repaired_chunks))
 }
 
 /// Lit l'en-tête (RS-décodé et réparé si besoin) et retourne aussi la taille de
@@ -123,15 +132,13 @@ pub(super) fn read_header<R: Read>(
     total_size: u64,
 ) -> Result<(Header, u64, usize)> {
     let (header, repaired) = Header::read_counting(reader).context("Lecture de l'en-tête")?;
-    let header_size = header.encoded_size() as u64;
-
-    if total_size < header_size + 32 {
-        anyhow::bail!(
-            "Fichier trop petit pour contenir des données chiffrées ({} bytes)",
-            total_size
-        );
-    }
-    Ok((header, total_size - header_size - 32, repaired))
+    let chunks_len = total_size
+        .checked_sub(to_u64(header.encoded_size()))
+        .and_then(|rest| rest.checked_sub(AUTH_TAG_SIZE))
+        .with_context(|| {
+            format!("Fichier trop petit pour contenir des données chiffrées ({total_size} bytes)")
+        })?;
+    Ok((header, chunks_len, repaired))
 }
 
 /// Dérive les sous-clés depuis le mot de passe et les keyfiles, en les vérifiant.

@@ -14,6 +14,10 @@ impl Header {
     /// Retourne le Header parsé et le nombre de bytes consommés
     /// (= `header.serialized_size()`), utile pour positionner le curseur
     /// au début du ciphertext.
+    ///
+    /// # Errors
+    ///
+    /// Échoue si l'en-tête est tronqué, corrompu ou d'une version inconnue.
     pub fn from_bytes(data: &[u8]) -> Result<(Self, usize)> {
         // Taille minimale : header sans commentaire.
         if data.len() < BASE_HEADER_SIZE {
@@ -45,10 +49,8 @@ impl Header {
             .ok_or_else(|| anyhow::anyhow!("Flags inconnus : 0x{flags_raw:08X}"))?;
 
         // Commentaire
-        let comment_len = read_u32_le(&mut cursor).context("Lecture comment_len")? as usize;
-        if comment_len > MAX_COMMENT_LEN {
-            anyhow::bail!("Commentaire trop long : {comment_len} bytes");
-        }
+        let raw_len = read_u32_le(&mut cursor).context("Lecture comment_len")?;
+        let comment_len = checked_comment_len(raw_len)?;
         let mut comment_bytes = vec![0u8; comment_len];
         cursor
             .read_exact(&mut comment_bytes)
@@ -71,18 +73,19 @@ impl Header {
         let keyfile_hash = read_fixed::<32>(&mut cursor).context("Lecture keyfile_hash")?;
 
         // Position actuelle = offset du checksum
-        let checksum_offset = cursor.position() as usize;
+        let checksum_offset = usize::try_from(cursor.position())?;
 
         // Checksum (32 bytes)
         let stored_checksum = read_fixed::<32>(&mut cursor).context("Lecture checksum")?;
 
         // Vérification : BLAKE3 sur les bytes 0..checksum_offset
-        let computed = blake3::hash(&data[..checksum_offset]);
+        let covered = data.get(..checksum_offset).context("En-tête incohérent")?;
+        let computed = blake3::hash(covered);
         if !bool::from(computed.as_bytes().ct_eq(&stored_checksum)) {
             anyhow::bail!("Checksum de l'en-tête invalide : fichier corrompu ou tronqué");
         }
 
-        let total_consumed = cursor.position() as usize;
+        let total_consumed = usize::try_from(cursor.position())?;
 
         Ok((
             Self {
@@ -108,6 +111,10 @@ impl Header {
     /// puis lit et décode les blocs restants. Les blocs corrompus sont
     /// réparés quand c'est possible (≤ 4 bytes par bloc) ; une corruption
     /// irréparable est détectée par le checksum lors de la désérialisation.
+    ///
+    /// # Errors
+    ///
+    /// Échoue si la lecture échoue, ou si l'en-tête est invalide ou irréparable.
     pub fn read_from<R: Read>(reader: &mut R) -> Result<Self> {
         Ok(Self::read_counting(reader)?.0)
     }
@@ -123,32 +130,49 @@ impl Header {
         let first_decoded = ecc::decode_slice(&first)?;
 
         let raw0 = &first_decoded.data;
-        if raw0[..MAGIC.len()] != MAGIC {
+        if !raw0.starts_with(&MAGIC) {
             anyhow::bail!("Pas un fichier cryptfile : magic invalide");
         }
-        let comment_len = u32::from_le_bytes([raw0[15], raw0[16], raw0[17], raw0[18]]) as usize;
-        if comment_len > MAX_COMMENT_LEN {
-            anyhow::bail!("Commentaire trop long dans le header : {comment_len}");
-        }
+        let raw_len = raw0
+            .get(COMMENT_LEN_OFFSET..)
+            .and_then(|bytes| bytes.first_chunk::<4>())
+            .context("Lecture comment_len")?;
+        let comment_len = checked_comment_len(u32::from_le_bytes(*raw_len))?;
 
         // 2. Lire les blocs RS restants.
-        let total_raw = BASE_HEADER_SIZE + comment_len;
-        let num_blocks = total_raw.div_ceil(ecc::DATA_BYTES);
-        let mut encoded = Vec::with_capacity(num_blocks * ecc::ENCODED_BYTES);
-        encoded.extend_from_slice(&first);
-        encoded.resize(num_blocks * ecc::ENCODED_BYTES, 0);
+        let total_raw = BASE_HEADER_SIZE.saturating_add(comment_len);
+        let mut encoded = vec![0u8; ecc::encoded_len(total_raw)];
+        let (start, body) = encoded
+            .split_first_chunk_mut()
+            .context("En-tête incohérent")?;
+        *start = first;
         reader
-            .read_exact(&mut encoded[ecc::ENCODED_BYTES..])
+            .read_exact(body)
             .context("Lecture du corps d'en-tête")?;
 
         // 3. Décoder (avec réparation éventuelle) et désérialiser.
         let decoded = ecc::decode_slice(&encoded)?;
-        let (header, _) = Self::from_bytes(&decoded.data[..total_raw])?;
+        let raw = decoded
+            .data
+            .get(..total_raw)
+            .context("En-tête incohérent")?;
+        let (header, _) = Self::from_bytes(raw)?;
         Ok((header, decoded.repaired_blocks.len()))
     }
 }
 
 // ─── Helpers de lecture ───────────────────────────────────────────────────────
+
+/// Position de `comment_len`, après le magic, la version et les flags.
+const COMMENT_LEN_OFFSET: usize = MAGIC.len() + 2 + 4;
+
+/// Refuse une longueur de commentaire excessive, avant toute allocation.
+fn checked_comment_len(raw: u32) -> Result<usize> {
+    usize::try_from(raw)
+        .ok()
+        .filter(|&len| len <= MAX_COMMENT_LEN)
+        .with_context(|| format!("Commentaire trop long : {raw} bytes"))
+}
 
 fn read_u16_le(cursor: &mut Cursor<&[u8]>) -> std::io::Result<u16> {
     let mut buf = [0u8; 2];

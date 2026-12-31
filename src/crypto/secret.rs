@@ -35,6 +35,7 @@ pub struct Secret<const N: usize> {
 impl<const N: usize> Secret<N> {
     /// Enferme `data` dans une page verrouillée. La copie source `data`
     /// reste à la charge de l'appelant (à zéroïser s'il s'agit d'un tampon).
+    #[must_use]
     pub fn new(data: [u8; N]) -> Self {
         let mut data = data;
         let mut secret = Self::zeroed();
@@ -44,6 +45,7 @@ impl<const N: usize> Secret<N> {
     }
 
     /// Alloue un secret nul, à remplir sur place : aucune copie intermédiaire.
+    #[must_use]
     pub fn zeroed() -> Self {
         let data = Box::new([0u8; N]);
         // Verrouille la page ; le guard est oublié pour ne jamais déverrouiller
@@ -55,6 +57,7 @@ impl<const N: usize> Secret<N> {
     }
 
     /// Construit depuis un slice de longueur exactement `N`.
+    #[must_use]
     pub fn from_slice(slice: &[u8]) -> Self {
         let mut secret = Self::zeroed();
         secret.data.copy_from_slice(slice);
@@ -104,6 +107,8 @@ pub fn with_clean_stack<T>(f: impl FnOnce() -> T) -> T {
         f()
     }
 
+    // Occuper la pile est justement le but de ce tampon.
+    #[allow(clippy::large_stack_arrays)]
     #[inline(never)]
     fn wipe() {
         let mut stack = [0u8; STACK_WIPE_BYTES];

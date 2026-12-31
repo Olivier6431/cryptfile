@@ -13,6 +13,7 @@ use super::{DecryptConfig, deniable};
 use crate::crypto::cost::{self, HeavyKdf};
 use crate::crypto::envelope::{CipherReader, OVERHEAD};
 use crate::format::header::{Flags, Header, MAGIC};
+use crate::util::to_u64;
 
 /// Flux cryptfile (en-tête compris), sans padding ni enveloppe déniable.
 pub(in crate::pipeline) struct Input {
@@ -51,7 +52,9 @@ impl Input {
             let cipher = deniable::open(&mut reader, file_size, config)?;
             Self {
                 source: Source::Deniable(CipherReader::new(reader, cipher)),
-                size: file_size - OVERHEAD,
+                size: file_size
+                    .checked_sub(to_u64(OVERHEAD))
+                    .context("Fichier trop court")?,
             }
         };
         input.restart()?;
@@ -67,7 +70,7 @@ impl Input {
     pub(super) fn restart(&mut self) -> Result<()> {
         match &mut self.source {
             Source::Clear(reader) => reader.rewind(),
-            Source::Deniable(reader) => reader.restart(OVERHEAD),
+            Source::Deniable(reader) => reader.restart(to_u64(OVERHEAD)),
         }
         .context("Retour au début du fichier")
     }
@@ -86,6 +89,7 @@ impl Read for Input {
 ///
 /// `None` si ce n'est pas un fichier cryptfile reconnaissable. L'en-tête n'est
 /// pas authentifié à ce stade : ne sert qu'à guider l'utilisateur.
+#[must_use]
 pub fn read_flags(path: &Path) -> Option<Flags> {
     let mut reader = BufReader::new(File::open(path).ok()?);
     Some(Header::read_from(&mut reader).ok()?.flags)
@@ -95,6 +99,10 @@ pub fn read_flags(path: &Path) -> Option<Flags> {
 ///
 /// Permet de contrôler tout un dossier avant de commencer. Un fichier non reconnu
 /// est accepté : [`super::decrypt`] refait le contrôle.
+///
+/// # Errors
+///
+/// Retourne le coût demandé s'il dépasse celui du mode paranoïaque.
 pub fn ensure_usual_cost(path: &Path) -> Result<(), HeavyKdf> {
     let header = File::open(path)
         .ok()
@@ -117,10 +125,8 @@ fn size_without_padding(reader: &mut BufReader<File>, file_size: u64) -> Result<
     reader
         .read_exact(&mut trailer)
         .context("Lecture du trailer de padding")?;
-    let total_pad = u64::from_le_bytes(trailer);
-    anyhow::ensure!(
-        (8..=file_size).contains(&total_pad),
-        "Trailer de padding invalide : fichier corrompu"
-    );
-    Ok(file_size - total_pad)
+    Some(u64::from_le_bytes(trailer))
+        .filter(|&total_pad| total_pad >= 8)
+        .and_then(|total_pad| file_size.checked_sub(total_pad))
+        .context("Trailer de padding invalide : fichier corrompu")
 }

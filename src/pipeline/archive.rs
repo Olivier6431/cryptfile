@@ -16,6 +16,10 @@ use anyhow::{Context, Result};
 ///
 /// Conçu pour écrire dans un pipe : le contenu en clair ne touche jamais
 /// le disque sous forme d'archive intermédiaire.
+///
+/// # Errors
+///
+/// Échoue si un élément de `dir` est illisible ou si l'écriture échoue.
 pub fn dir_to_tar<W: Write>(dir: &Path, writer: W) -> Result<()> {
     let mut builder = tar::Builder::new(writer);
     builder
@@ -29,6 +33,10 @@ pub fn dir_to_tar<W: Write>(dir: &Path, writer: W) -> Result<()> {
 ///
 /// Restaure l'arborescence complète. `tar::Archive::unpack` neutralise les
 /// chemins qui tenteraient de sortir de `output_dir` (path traversal).
+///
+/// # Errors
+///
+/// Échoue si l'archive est invalide ou si un élément ne peut pas être écrit.
 pub fn untar<R: Read>(reader: R, output_dir: &Path) -> Result<()> {
     let mut ar = tar::Archive::new(reader);
     ar.unpack(output_dir)

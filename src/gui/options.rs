@@ -6,6 +6,8 @@ use eframe::egui;
 
 use crate::app::{Action, App};
 
+// Chaque booléen est une case à cocher, indépendante des autres.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Default, Clone)]
 pub(super) struct Options {
     pub(super) compress: bool,
