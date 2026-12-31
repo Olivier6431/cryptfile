@@ -7,9 +7,10 @@ use eframe::egui;
 use indicatif::ProgressBar;
 use zeroize::{Zeroize, Zeroizing};
 
+use cryptfile::format::header::Flags;
+use cryptfile::pipeline::decrypt::read_flags;
 use cryptfile::pipeline::output::is_encrypted;
 
-use crate::keyfiles::KeyfileDrop;
 use crate::options::Options;
 
 #[derive(Default, PartialEq, Clone, Copy)]
@@ -26,8 +27,10 @@ pub(super) struct Worker {
 }
 
 pub(super) struct App {
-    // Fichier déposé
+    /// Fichier ou dossier à traiter.
     pub(super) file: Option<PathBuf>,
+    /// Options lues dans son en-tête, s'il est chiffré et reconnaissable.
+    pub(super) source_flags: Option<Flags>,
     pub(super) action: Action,
 
     // Authentification
@@ -38,8 +41,7 @@ pub(super) struct App {
     pub(super) show_password: bool,
 
     pub(super) options: Options,
-    /// Le prochain élément déposé concerne les keyfiles.
-    pub(super) keyfile_drop: Option<KeyfileDrop>,
+    pub(super) keyfile_error: Option<String>,
 
     // Générateur de mot de passe
     pub(super) gen_len: usize,
@@ -58,12 +60,13 @@ impl Default for App {
     fn default() -> Self {
         Self {
             file: None,
+            source_flags: None,
             action: Action::default(),
             password: Zeroizing::default(),
             password_confirm: Zeroizing::default(),
             show_password: false,
             options: Options::default(),
-            keyfile_drop: None,
+            keyfile_error: None,
             gen_len: 20,
             gen_symbols: true,
             generated_password: None,
@@ -79,8 +82,8 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(w) = &self.worker {
             if let Ok(result) = w.rx.try_recv() {
-                self.status = Some(result);
                 self.worker = None;
+                self.finish(result);
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(80));
             }
@@ -98,15 +101,13 @@ impl App {
 
         // Fichier ou dossier glissé-déposé. À ne pas déplacer dans `logic` :
         // fenêtre cachée, les anciens événements y seraient relus en boucle.
-        let dropped: Vec<PathBuf> = ctx.input(|i| {
-            let files = i.raw.dropped_files.iter();
-            files.map(|f| f.path().to_path_buf()).collect()
+        let dropped = ctx.input(|i| {
+            let file = i.raw.dropped_files.first();
+            file.map(|f| f.path().to_path_buf())
         });
-        if let Some(drop) = self.keyfile_drop
-            && !dropped.is_empty()
+        if let Some(path) = dropped
+            && self.worker.is_none()
         {
-            self.drop_keyfiles(drop, dropped);
-        } else if let Some(path) = dropped.into_iter().next() {
             self.select(path);
         }
 
@@ -114,15 +115,12 @@ impl App {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.add_space(10.0);
                 ui.heading("🔐  cryptfile");
-                ui.add_space(6.0);
                 ui.separator();
-                ui.add_space(12.0);
-
-                self.ui_drop_zone(ui, ctx);
-                ui.add_space(14.0);
-
-                if self.file.is_some() {
-                    self.ui_controls(ui, ctx);
+                ui.add_space(10.0);
+                match (self.file.clone(), self.status.clone()) {
+                    (None, _) => self.ui_start(ui),
+                    (_, Some(Ok(message))) => self.ui_done(ui, &message),
+                    (Some(path), _) => self.ui_form(ui, &path),
                 }
             });
         });
@@ -131,23 +129,33 @@ impl App {
     }
 
     /// Choisit le fichier ou le dossier à traiter.
-    fn select(&mut self, path: PathBuf) {
-        self.action = if is_encrypted(&path) {
-            Action::Decrypt
-        } else {
-            Action::Encrypt
-        };
+    pub(super) fn select(&mut self, path: PathBuf) {
+        self.reset();
+        self.source_flags = read_flags(&path);
+        if is_encrypted(&path) || self.source_flags.is_some() {
+            self.action = Action::Decrypt;
+        }
         self.file = Some(path);
-        self.status = None;
-        // Ces choix ne valent que pour le fichier précédent.
-        self.confirming = false;
-        self.options.shred_after = false;
-        self.options.keyfiles.clear();
-        // zeroize() écrase le contenu avant de vider (contrairement à clear(),
-        // qui laisse les bytes dans le buffer).
-        self.password.zeroize();
-        self.password_confirm.zeroize();
-        self.generated_password = None;
+    }
+
+    /// Revient au premier écran. Aucun choix ne passe d'un fichier au suivant.
+    pub(super) fn reset(&mut self) {
+        // Les mots de passe sont effacés à la libération des anciennes valeurs.
+        *self = Self::default();
+    }
+
+    /// Enregistre le résultat d'une opération.
+    fn finish(&mut self, result: Result<String, String>) {
+        if result.is_ok() {
+            // Le mot de passe généré reste affiché s'il a servi : l'utilisateur
+            // ne l'a peut-être pas encore noté.
+            if self.generated_password.as_ref() != Some(&self.password) {
+                self.generated_password = None;
+            }
+            self.password.zeroize();
+            self.password_confirm.zeroize();
+        }
+        self.status = Some(result);
     }
 }
 
@@ -208,18 +216,56 @@ mod tests {
     }
 
     #[test]
-    fn dropped_keyfiles_do_not_replace_the_file() {
+    fn encrypted_file_is_recognized_and_its_keyfile_requested() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (fixture, needs_keyfile) in [("v2_standard.crypt", false), ("v2_keyfiles.crypt", true)]
+        {
+            // Reconnu à son contenu, même renommé.
+            let renamed = tmp.path().join("photo.jpg");
+            std::fs::copy(fixtures.join(fixture), &renamed).unwrap();
+            let mut app = App::default();
+            app.select(renamed);
+            assert!(app.action == Action::Decrypt);
+            assert_eq!(app.needs_keyfile(), needs_keyfile);
+
+            app.password.push('x');
+            assert_eq!(app.missing().is_some(), needs_keyfile);
+            app.options.keyfiles.push("cle".into());
+            assert!(app.missing().is_none());
+        }
+    }
+
+    #[test]
+    fn dropping_a_file_during_an_operation_changes_nothing() {
+        let (_tx, rx) = mpsc::channel();
         let mut app = App {
             file: Some("a.txt".into()),
-            password: Zeroizing::new("secret".into()),
-            keyfile_drop: Some(KeyfileDrop::Add),
+            worker: Some(Worker {
+                pb: Arc::new(ProgressBar::hidden()),
+                rx,
+            }),
             ..Default::default()
         };
-        show_frame(&mut app, Some("cle"));
+        show_frame(&mut app, Some("b.txt"));
         assert_eq!(app.file.as_deref(), Some(Path::new("a.txt")));
-        assert_eq!(app.options.keyfiles, [Path::new("cle")]);
-        assert_eq!(*app.password, "secret");
-        assert!(app.keyfile_drop.is_none());
+        assert!(app.worker.is_some());
+    }
+
+    #[test]
+    fn generated_password_stays_visible_only_if_it_was_used() {
+        for (used, kept) in [("genere", true), ("autre", false)] {
+            let mut app = App {
+                file: Some("a.txt".into()),
+                password: Zeroizing::new(used.into()),
+                generated_password: Some(Zeroizing::new("genere".into())),
+                ..Default::default()
+            };
+            app.finish(Ok("Chiffré".into()));
+            show_frame(&mut app, None);
+            assert!(app.password.is_empty());
+            assert_eq!(app.generated_password.is_some(), kept);
+        }
     }
 
     #[test]

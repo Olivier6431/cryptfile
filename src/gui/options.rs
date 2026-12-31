@@ -32,68 +32,91 @@ pub(super) fn hint(ui: &mut egui::Ui, text: &str) {
 impl App {
     pub(super) fn ui_options(&mut self, ui: &mut egui::Ui) {
         match self.action {
-            Action::Encrypt => self.ui_encrypt_options(ui),
-            Action::Decrypt => {
+            Action::Encrypt => {
+                ui.collapsing("Options avancées", |ui| {
+                    self.ui_advanced(ui);
+                    ui.add_space(6.0);
+                    ui.strong("Fichier-clé");
+                    self.ui_keyfiles(ui);
+                });
+                ui.add_space(4.0);
                 ui.checkbox(
                     &mut self.options.shred_after,
-                    "Supprimer le fichier chiffré après déchiffrement",
+                    "Supprimer l'original une fois le résultat vérifié",
+                );
+            }
+            Action::Decrypt => {
+                if self.needs_keyfile() {
+                    ui.strong("🔑  Ce fichier demande un fichier-clé");
+                    self.ui_keyfiles(ui);
+                } else if self.source_flags.is_none() {
+                    // Dossier ou déni plausible : impossible de le savoir.
+                    ui.collapsing("J'ai utilisé un fichier-clé", |ui| self.ui_keyfiles(ui));
+                }
+                ui.add_space(4.0);
+                ui.checkbox(
+                    &mut self.options.shred_after,
+                    "Supprimer le fichier chiffré ensuite",
                 );
             }
             Action::Shred => {
+                warning(
+                    ui,
+                    "⚠  Le contenu sera perdu, sans passer par la corbeille.",
+                );
                 hint(
                     ui,
-                    "ℹ  Écrasement aléatoire + suppression. Efficacité limitée sur SSD.",
+                    "Sur un SSD, d'anciennes copies peuvent rester récupérables.",
                 );
             }
         }
     }
 
-    fn ui_encrypt_options(&mut self, ui: &mut egui::Ui) {
+    fn ui_advanced(&mut self, ui: &mut egui::Ui) {
         let is_dir = self.file.as_ref().is_some_and(|p| p.is_dir());
         let options = &mut self.options;
 
         if is_dir {
-            let label = "Chiffrer chaque fichier séparément  (noms visibles)";
+            let label = "Un résultat par fichier, au lieu d'un seul";
             ui.add_enabled(
                 !options.deniable,
                 egui::Checkbox::new(&mut options.per_file, label),
-            );
+            )
+            .on_hover_text("Les noms des fichiers et des sous-dossiers restent visibles.");
         }
-        ui.checkbox(&mut options.compress, "Compression gzip");
-        ui.checkbox(
-            &mut options.reed_solomon,
-            "Reed-Solomon  (correction d'erreurs)",
-        );
-        ui.checkbox(
-            &mut options.paranoid,
-            "Mode paranoïaque  (AES-256-GCM + XChaCha20)",
-        );
+        ui.checkbox(&mut options.compress, "Réduire la taille")
+            .on_hover_text("Compression gzip. Peu utile pour les photos et les vidéos.");
+        ui.checkbox(&mut options.reed_solomon, "Résister aux petits dégâts")
+            .on_hover_text(
+                "Reed-Solomon : répare quelques octets abîmés. Environ 6 % plus gros, \
+                 et plus lent.",
+            );
+        ui.checkbox(&mut options.paranoid, "Protection maximale")
+            .on_hover_text(
+                "Mode paranoïaque : AES-256-GCM puis XChaCha20-Poly1305. Plus lent, \
+                 et utilise 1 Gio de mémoire.",
+            );
         ui.add_enabled(
             !options.deniable,
-            egui::Checkbox::new(&mut options.pad, "Masquer la taille réelle"),
-        );
-        let deniable = ui.checkbox(
-            &mut options.deniable,
-            "Déni plausible  (ressemble à des octets aléatoires)",
-        );
+            egui::Checkbox::new(&mut options.pad, "Cacher la taille exacte"),
+        )
+        .on_hover_text("Ajoute des octets pour arrondir la taille.");
+        let deniable = ui
+            .checkbox(&mut options.deniable, "Rendre méconnaissable")
+            .on_hover_text(
+                "Déni plausible : le résultat ressemble à des octets aléatoires. Plus \
+                 lent, et utilise 1 Gio de mémoire.",
+            );
         if deniable.changed() && options.deniable {
             // Incompatibles : la fin du fichier ou les noms le trahiraient.
             options.pad = false;
             options.per_file = false;
         }
         if options.deniable {
-            hint(ui, "ℹ  Donnez ensuite un nom neutre au fichier créé.");
-        }
-
-        ui.checkbox(
-            &mut options.shred_after,
-            "Supprimer l'original après chiffrement",
-        );
-        if options.shred_after {
-            ui.add_space(2.0);
-            warning(
+            hint(
                 ui,
-                "⚠  Sans le mot de passe, le contenu sera irrécupérable.",
+                "Donnez ensuite un nom neutre au résultat. Pour le rouvrir, choisissez \
+                 vous-même « Déchiffrer ».",
             );
         }
     }

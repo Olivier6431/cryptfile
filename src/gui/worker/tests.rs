@@ -50,6 +50,26 @@ fn deleted_sources_can_be_restored() {
 }
 
 #[test]
+fn existing_files_are_kept_and_another_name_is_used() {
+    let tmp = TempDir::new().unwrap();
+    let file = tmp.path().join("a.txt");
+    fs::write(&file, b"secret").unwrap();
+    fs::write(tmp.path().join("a.txt.crypt"), b"ancien").unwrap();
+
+    let message = run(&file, Action::Encrypt, &Options::default()).unwrap();
+    assert!(message.contains("a (1).txt.crypt"));
+    let encrypted = tmp.path().join("a.txt.crypt");
+    assert_eq!(fs::read(&encrypted).unwrap(), b"ancien");
+
+    fs::rename(tmp.path().join("a (1).txt.crypt"), &encrypted).unwrap();
+    fs::write(&file, b"autre contenu").unwrap();
+    let message = run(&encrypted, Action::Decrypt, &Options::default()).unwrap();
+    assert!(message.contains("a (1).txt"));
+    assert_eq!(fs::read(&file).unwrap(), b"autre contenu");
+    assert_eq!(fs::read(tmp.path().join("a (1).txt")).unwrap(), b"secret");
+}
+
+#[test]
 fn folder_can_be_processed_file_by_file() {
     let tmp = TempDir::new().unwrap();
     let dir = sample(&tmp);
@@ -139,7 +159,8 @@ fn deniable_output_has_no_revealing_extension() {
         ..Default::default()
     };
     run(&file, Action::Encrypt, &options).unwrap();
+    fs::remove_file(&file).unwrap();
     let hidden = tmp.path().join("a.txt.bin");
     run(&hidden, Action::Decrypt, &Options::default()).unwrap();
-    assert_eq!(fs::read(tmp.path().join("a.txt.dec")).unwrap(), b"secret");
+    assert_eq!(fs::read(&file).unwrap(), b"secret");
 }

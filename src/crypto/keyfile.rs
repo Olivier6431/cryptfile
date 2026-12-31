@@ -50,7 +50,10 @@ pub fn generate_keyfile(dir: &Path) -> Result<PathBuf> {
     rand::rngs::OsRng.fill_bytes(&mut content[..]);
     // Tiré à part : le nom ne révèle rien du contenu.
     rand::rngs::OsRng.fill_bytes(&mut suffix);
-    let path = dir.join(format!("keyfile-{:08x}.key", u32::from_le_bytes(suffix)));
+    let path = dir.join(format!(
+        "fichier-cle-{:08x}.key",
+        u32::from_le_bytes(suffix)
+    ));
 
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -58,11 +61,11 @@ pub fn generate_keyfile(dir: &Path) -> Result<PathBuf> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options
         .open(&path)
-        .with_context(|| format!("Création du keyfile : {}", path.display()))?;
+        .with_context(|| format!("Création du fichier-clé : {}", path.display()))?;
     if let Err(e) = file.write_all(&content[..]).and_then(|()| file.sync_all()) {
         drop(file);
         let _ = std::fs::remove_file(&path); // Le nôtre, incomplet.
-        return Err(e).with_context(|| format!("Écriture du keyfile : {}", path.display()));
+        return Err(e).with_context(|| format!("Écriture du fichier-clé : {}", path.display()));
     }
     Ok(path)
 }
@@ -89,7 +92,7 @@ fn hash_ordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
         let read = absorb(&mut hasher, file, path)?;
         anyhow::ensure!(
             read == size,
-            "Le keyfile a changé pendant sa lecture : {}",
+            "Le fichier-clé a changé pendant sa lecture : {}",
             path.display()
         );
     }
@@ -123,7 +126,7 @@ fn hash_unordered(paths: &[impl AsRef<Path>]) -> Result<KeyfileKey> {
 
         if let Some((_, first)) = hashes.iter().find(|(h, _)| **h == *hash) {
             anyhow::bail!(
-                "Keyfiles au contenu identique : {} et {} — retirez le doublon.",
+                "Fichiers-clés au contenu identique : {} et {} — retirez le doublon.",
                 first.display(),
                 path.display()
             );
@@ -178,12 +181,12 @@ pub fn keyfile_verification_hash(master_premix: &[u8; 32], keyfile_key: &Keyfile
 /// Ouvre un keyfile et retourne sa taille, non nulle.
 fn open_keyfile(path: &Path) -> Result<(File, u64)> {
     let file = File::open(path)
-        .with_context(|| format!("Impossible d'ouvrir le keyfile : {}", path.display()))?;
+        .with_context(|| format!("Impossible d'ouvrir le fichier-clé : {}", path.display()))?;
     let size = file
         .metadata()
-        .with_context(|| format!("Impossible de lire le keyfile : {}", path.display()))?
+        .with_context(|| format!("Impossible de lire le fichier-clé : {}", path.display()))?
         .len();
-    anyhow::ensure!(size > 0, "Le keyfile est vide : {}", path.display());
+    anyhow::ensure!(size > 0, "Le fichier-clé est vide : {}", path.display());
     Ok((file, size))
 }
 
@@ -200,7 +203,7 @@ fn absorb(hasher: &mut Sha3_256, mut file: File, path: &Path) -> Result<u64> {
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {
                 return Err(e).with_context(|| {
-                    format!("Impossible de lire le keyfile : {}", path.display())
+                    format!("Impossible de lire le fichier-clé : {}", path.display())
                 });
             }
         };

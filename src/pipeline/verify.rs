@@ -42,7 +42,7 @@ pub fn ensure_keyfiles_outside(source: &Path, keyfiles: &[PathBuf]) -> Result<()
             .with_context(|| format!("Impossible d'accéder à : {}", keyfile.display()))?;
         anyhow::ensure!(
             !path.starts_with(&root),
-            "Le keyfile {} serait supprimé avec la source : déplacez-le d'abord",
+            "Le fichier-clé {} serait supprimé avec la source : déplacez-le d'abord",
             keyfile.display()
         );
     }

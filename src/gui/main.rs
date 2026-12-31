@@ -10,6 +10,7 @@ mod confirm;
 mod generator;
 mod keyfiles;
 mod options;
+mod password;
 mod widgets;
 mod worker;
 

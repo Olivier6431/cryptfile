@@ -41,7 +41,7 @@ fn v2_files_still_open() {
 }
 
 /// Un fichier par option, créés avec les bibliothèques de chiffrement
-/// antérieures à leur mise à jour (commit 0b39e9f).
+/// antérieures à leur mise à jour (commit 7c4c570).
 #[test]
 fn v2_options_still_open() {
     let plain = config("motdepasse", vec![]);

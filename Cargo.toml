@@ -41,6 +41,9 @@ eframe = { version = "0.38", default-features = false, features = [
 # Même version qu'eframe : sert seulement à embarquer les polices emoji
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 
+# Fenêtres « Choisir un fichier » du système
+rfd = "0.18"
+
 # Génération de nombres aléatoires cryptographiquement sûrs
 rand = "0.8"
 

@@ -5,10 +5,11 @@ use rand::RngCore;
 use zeroize::Zeroizing;
 
 use crate::app::App;
+use crate::options::warning;
 
 impl App {
-    pub(super) fn ui_generator(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        egui::CollapsingHeader::new("🎲  Générateur de mot de passe")
+    pub(super) fn ui_generator(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new("🎲  Proposer un mot de passe solide")
             .default_open(false)
             .show(ui, |ui| {
                 ui.add_space(4.0);
@@ -41,26 +42,28 @@ impl App {
                     self.generated_password = Some(pwd);
                 }
 
-                // Affichage du mot de passe généré + bouton copier
-                if let Some(pwd) = &self.generated_password {
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut pwd.as_str())
-                                .font(egui::TextStyle::Monospace)
-                                .desired_width(280.0)
-                                .interactive(false),
-                        );
-                        if ui.button("📋  Copier").clicked() {
-                            ctx.copy_text(pwd.to_string());
-                        }
-                    });
-                    ui.colored_label(
-                        egui::Color32::from_gray(140),
-                        "↑ Notez ce mot de passe — il ne sera pas stocké.",
-                    );
-                }
+                self.ui_generated(ui);
             });
+    }
+
+    /// Mot de passe généré, avec un bouton pour le copier.
+    pub(super) fn ui_generated(&self, ui: &mut egui::Ui) {
+        let Some(password) = &self.generated_password else {
+            return;
+        };
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut password.as_str())
+                    .font(egui::TextStyle::Monospace)
+                    .desired_width(280.0)
+                    .interactive(false),
+            );
+            if ui.button("📋  Copier").clicked() {
+                ui.copy_text(password.to_string());
+            }
+        });
+        warning(ui, "⚠  Notez-le maintenant : cryptfile ne le garde pas.");
     }
 }
 

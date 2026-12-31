@@ -180,6 +180,7 @@ cache du système : un défaut physique du disque peut échapper au contrôle.
 |---|---|
 | `indicatif` | Suivi de la progression |
 | `eframe` | Fenêtre et interface graphique, affichage par `glow` (OpenGL) |
+| `rfd` | Fenêtres « Choisir un fichier » du système |
 | `anyhow` | Messages d'erreur avec contexte |
 | `bitflags` | Options stockées dans l'en-tête |
 | `tempfile` | Fichiers jetables pour les tests |

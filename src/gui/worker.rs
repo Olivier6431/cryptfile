@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::output::{
-    decrypted_path, encrypted_path, ensure_available, is_encrypted, neutral_path,
+    available_path, decrypted_path, encrypted_path, ensure_available, is_encrypted, neutral_path,
 };
 use cryptfile::pipeline::{
     DecryptConfig, EncryptConfig, decrypt, encrypt, encrypt_dir, ensure_keyfiles_outside,
@@ -21,6 +21,7 @@ use cryptfile::util::{fsync_tree, list_files, secure_delete, secure_delete_with_
 
 use crate::app::{Action, App, Worker};
 use crate::options::Options;
+use crate::widgets::name;
 
 /// Demande figée au lancement : l'interface peut changer pendant l'opération.
 struct Job {
@@ -67,11 +68,16 @@ impl Job {
             Action::Decrypt if is_dir => self.decrypt_each(pb),
             Action::Decrypt => {
                 pb.set_length(file_size(&self.path));
-                let output = self.decrypt_one(&self.path, pb)?;
-                Ok(format!("✔  Déchiffré → {}", name(&output)))
+                let output = self.output()?;
+                self.decrypt_one(&self.path, &output, pb)?;
+                Ok(format!("Déchiffré : {}", name(&output)))
             }
             Action::Shred => self.shred(pb),
         }
+    }
+
+    fn output(&self) -> Result<PathBuf> {
+        planned_output(&self.path, self.action, &self.options).context("Aucune sortie prévue")
     }
 
     fn encrypt_config(&self) -> EncryptConfig {
@@ -108,11 +114,7 @@ impl Job {
         let path = &self.path;
         let config = self.encrypt_config();
         self.check_keyfiles()?;
-        let output = if self.options.deniable {
-            neutral_path(path)
-        } else {
-            encrypted_path(path)
-        };
+        let output = self.output()?;
 
         if path.is_dir() {
             let files = list_files(path)?;
@@ -134,7 +136,7 @@ impl Job {
                 secure_delete(path)?;
             }
         }
-        Ok(format!("✔  Chiffré → {}", name(&output)))
+        Ok(format!("Chiffré : {}", name(&output)))
     }
 
     /// Chiffre chaque fichier du dossier séparément, sur place.
@@ -160,7 +162,7 @@ impl Job {
         }
         let folder = name(&self.path);
         Ok(format!(
-            "✔  {} fichier(s) chiffré(s) dans {folder}",
+            "{} fichier(s) chiffré(s) dans {folder}",
             files.len()
         ))
     }
@@ -173,19 +175,18 @@ impl Job {
         Ok(())
     }
 
-    fn decrypt_one(&self, path: &Path, pb: &ProgressBar) -> Result<PathBuf> {
-        let output = decrypted_path(path);
+    fn decrypt_one(&self, path: &Path, output: &Path, pb: &ProgressBar) -> Result<()> {
         let config = DecryptConfig {
             password: Zeroizing::new(self.password.as_bytes().to_vec()),
             keyfiles: self.options.keyfiles.clone(),
             ..Default::default()
         };
-        decrypt(path, &output, &config, Some(pb))?;
+        decrypt(path, output, &config, Some(pb))?;
         if self.options.shred_after {
-            fsync_tree(&output)?;
+            fsync_tree(output)?;
             secure_delete(path)?;
         }
-        Ok(output)
+        Ok(())
     }
 
     /// Déchiffre sur place chaque fichier `.crypt` du dossier.
@@ -198,12 +199,12 @@ impl Job {
 
         pb.set_length(files.len().max(1) as u64);
         for file in &files {
-            self.decrypt_one(file, &ProgressBar::hidden())?;
+            self.decrypt_one(file, &decrypted_path(file), &ProgressBar::hidden())?;
             pb.inc(1);
         }
         let folder = name(&self.path);
         Ok(format!(
-            "✔  {} fichier(s) déchiffré(s) dans {folder}",
+            "{} fichier(s) déchiffré(s) dans {folder}",
             files.len()
         ))
     }
@@ -213,7 +214,7 @@ impl Job {
         if !self.path.is_dir() {
             pb.set_length(file_size(&self.path));
             secure_delete_with_progress(&self.path, Some(pb))?;
-            return Ok(format!("✔  Supprimé définitivement : {name}"));
+            return Ok(format!("Supprimé définitivement : {name}"));
         }
         let files = list_files(&self.path)?;
         pb.set_length(files.len().max(1) as u64);
@@ -222,20 +223,30 @@ impl Job {
             pb.inc(1);
         }
         Ok(format!(
-            "✔  {} fichier(s) supprimé(s) définitivement dans {name}",
+            "{} fichier(s) supprimé(s) définitivement dans {name}",
             files.len()
         ))
+    }
+}
+
+/// Fichier ou dossier qui sera créé, sous un nom libre.
+///
+/// `None` si les fichiers d'un dossier sont traités un par un, sur place.
+pub(super) fn planned_output(path: &Path, action: Action, options: &Options) -> Option<PathBuf> {
+    let is_dir = path.is_dir();
+    match action {
+        Action::Encrypt if is_dir && options.per_file => None,
+        Action::Encrypt if options.deniable => Some(available_path(path, neutral_path)),
+        Action::Encrypt => Some(available_path(path, encrypted_path)),
+        Action::Decrypt if is_dir => None,
+        Action::Decrypt => Some(available_path(&decrypted_path(path), Path::to_path_buf)),
+        Action::Shred => None,
     }
 }
 
 /// Taille de `path`, pour la barre de progression.
 fn file_size(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(1, |m| m.len().max(1))
-}
-
-fn name(path: &Path) -> String {
-    let name = path.file_name().unwrap_or_default();
-    name.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]

@@ -81,6 +81,15 @@ impl Read for Input {
     }
 }
 
+/// Options inscrites dans l'en-tête de `path`, sans mot de passe.
+///
+/// `None` si ce n'est pas un fichier cryptfile reconnaissable. L'en-tête n'est
+/// pas authentifié à ce stade : ne sert qu'à guider l'utilisateur.
+pub fn read_flags(path: &Path) -> Option<Flags> {
+    let mut reader = BufReader::new(File::open(path).ok()?);
+    Some(Header::read_from(&mut reader).ok()?.flags)
+}
+
 /// Retranche un éventuel padding, dont la taille est écrite en fin de fichier.
 fn size_without_padding(reader: &mut BufReader<File>, file_size: u64) -> Result<u64> {
     let flags = Header::read_from(reader)

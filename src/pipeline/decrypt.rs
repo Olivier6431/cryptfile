@@ -30,6 +30,7 @@ use crate::pipeline::output;
 
 use chunks::{PlainReader, Progress, authenticate_chunks};
 use input::Input;
+pub use input::read_flags;
 
 // ─── Config publique ─────────────────────────────────────────────────────────
 
@@ -132,7 +133,7 @@ pub(super) fn derive_subkeys(header: &Header, config: &DecryptConfig) -> Result<
     // ── 1. Keyfiles ──────────────────────────────────────────────────────────
     if header.flags.contains(Flags::KEYFILE) {
         if config.keyfiles.is_empty() {
-            anyhow::bail!("Ce fichier nécessite un keyfile (flag KEYFILE présent dans l'en-tête)");
+            anyhow::bail!("Ce fichier demande un fichier-clé, en plus du mot de passe");
         }
         let kf_key = if header.flags.contains(Flags::KEYFILE_ORDERED) {
             keyfile::hash_keyfiles_ordered(&config.keyfiles)?
@@ -144,7 +145,7 @@ pub(super) fn derive_subkeys(header: &Header, config: &DecryptConfig) -> Result<
         // exacte serait un oracle sur chaque facteur pris isolément).
         let kf_hash = keyfile::keyfile_verification_hash(&master_key.0, &kf_key);
         if !constant_eq(&kf_hash, &header.keyfile_hash) {
-            anyhow::bail!("Keyfile ou mot de passe incorrect");
+            anyhow::bail!("Mot de passe ou fichier-clé incorrect");
         }
         keyfile::mix_into_master(&mut master_key.0, &kf_key);
     }

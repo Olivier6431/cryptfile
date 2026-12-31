@@ -30,8 +30,33 @@ pub fn neutral_path(input: &Path) -> PathBuf {
 }
 
 /// `file.txt.crypt` → `file.txt`  |  `other` → `other.dec`
+///
+/// `file.txt.bin`, le nom donné par [`neutral_path`], redevient `file.txt`.
 pub fn decrypted_path(input: &Path) -> PathBuf {
-    input.with_extension(if is_encrypted(input) { "" } else { "dec" })
+    let is_neutral = input.extension().is_some_and(|e| e == "bin")
+        && input.with_extension("").extension().is_some();
+    let known = is_encrypted(input) || is_neutral;
+    input.with_extension(if known { "" } else { "dec" })
+}
+
+/// Sortie libre pour `path`, en le numérotant si besoin : `nom (1).ext`, etc.
+///
+/// Le nom peut être pris juste après : l'écriture doit encore le refuser.
+pub fn available_path(path: &Path, to_output: impl Fn(&Path) -> PathBuf) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default();
+    let mut output = to_output(path);
+    let mut number = 0u64;
+    while ensure_available(&output, false).is_err() {
+        number += 1;
+        let mut name = stem.to_owned();
+        name.push(format!(" ({number})"));
+        if let Some(extension) = path.extension() {
+            name.push(".");
+            name.push(extension);
+        }
+        output = to_output(&path.with_file_name(name));
+    }
+    output
 }
 
 /// Refuse une sortie qui désigne le même fichier que l'entrée.
@@ -176,6 +201,24 @@ mod tests {
     }
 
     #[test]
+    fn available_path_skips_every_existing_name() {
+        let tmp = TempDir::new().unwrap();
+        for (name, expected) in [
+            (
+                "a.txt",
+                ["a.txt.crypt", "a (1).txt.crypt", "a (2).txt.crypt"],
+            ),
+            ("d", ["d.crypt", "d (1).crypt", "d (2).crypt"]),
+        ] {
+            for free in expected {
+                let path = available_path(&tmp.path().join(name), encrypted_path);
+                assert_eq!(path, tmp.path().join(free));
+                fs::write(path, b"x").unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn default_paths_follow_the_extension() {
         assert_eq!(
             encrypted_path(Path::new("d/a.txt")),
@@ -189,6 +232,10 @@ mod tests {
         assert_eq!(
             decrypted_path(Path::new("donnees.bin")),
             Path::new("donnees.dec")
+        );
+        assert_eq!(
+            decrypted_path(&neutral_path(Path::new("a.txt"))),
+            Path::new("a.txt")
         );
         assert!(!is_encrypted(Path::new("a.txt")));
     }
