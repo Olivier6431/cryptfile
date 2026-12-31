@@ -225,3 +225,6 @@ cargo audit                  # failles connues dans les dépendances
 ```
 
 `cargo audit` s'installe avec `cargo install --locked cargo-audit`.
+
+GitHub lance ces contrôles à chaque envoi, sous Windows et Linux, et vérifie les
+dépendances chaque lundi (`.github/workflows/`). macOS n'est pas testé.
