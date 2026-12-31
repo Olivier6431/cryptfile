@@ -11,7 +11,7 @@ use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::decrypt::DecryptConfig;
 use cryptfile::pipeline::encrypt::EncryptConfig;
-use cryptfile::util::{crypto_shred, secure_delete};
+use cryptfile::util::{crypto_shred, fsync_tree, secure_delete};
 
 use crate::app::{Action, App, Worker};
 
@@ -101,6 +101,17 @@ fn do_encrypt(
         flags |= Flags::PARANOID;
     }
 
+    let config = EncryptConfig {
+        password: Zeroizing::new(password.as_bytes().to_vec()),
+        flags,
+        kdf_params: if paranoid {
+            KdfParams::paranoid()
+        } else {
+            KdfParams::standard()
+        },
+        ..Default::default()
+    };
+
     if path.is_dir() {
         // Chiffrement fichier par fichier dans le dossier
         let files: Vec<_> = walkdir::WalkDir::new(path)
@@ -110,61 +121,42 @@ fn do_encrypt(
             .filter(|e| !e.path().to_string_lossy().ends_with(".crypt"))
             .collect();
 
-        let total = files.len();
         for entry in &files {
-            let fp = entry.path();
-            let mut out = fp.as_os_str().to_owned();
-            out.push(".crypt");
-            let output = PathBuf::from(out);
-
-            let config = EncryptConfig {
-                password: Zeroizing::new(password.as_bytes().to_vec()),
-                flags,
-                kdf_params: if paranoid {
-                    KdfParams::paranoid()
-                } else {
-                    KdfParams::standard()
-                },
-                ..Default::default()
-            };
-            let file_pb = ProgressBar::hidden();
-            cryptfile::pipeline::encrypt::encrypt(fp, &output, &config, Some(&file_pb))?;
-            if shred_after {
-                secure_delete(fp)?;
-            }
+            encrypt_file(entry.path(), &config, shred_after, &ProgressBar::hidden())?;
             pb.inc(1);
         }
 
         Ok(format!(
             "✓  {} fichier(s) chiffré(s) dans {}",
-            total,
+            files.len(),
             path.file_name().unwrap_or_default().to_string_lossy()
         ))
     } else {
-        let mut out = path.as_os_str().to_owned();
-        out.push(".crypt");
-        let output = PathBuf::from(out);
-
-        let config = EncryptConfig {
-            password: Zeroizing::new(password.as_bytes().to_vec()),
-            flags,
-            kdf_params: if paranoid {
-                KdfParams::paranoid()
-            } else {
-                KdfParams::standard()
-            },
-            ..Default::default()
-        };
-        cryptfile::pipeline::encrypt::encrypt(path, &output, &config, Some(pb))?;
-        if shred_after {
-            secure_delete(path)?;
-        }
-
+        let output = encrypt_file(path, &config, shred_after, pb)?;
         Ok(format!(
             "✓  Chiffré → {}",
             output.file_name().unwrap_or_default().to_string_lossy()
         ))
     }
+}
+
+/// Chiffre un fichier vers `<path>.crypt`. L'original n'est supprimé qu'après
+/// avoir vérifié que le fichier chiffré le restitue.
+fn encrypt_file(
+    path: &Path,
+    config: &EncryptConfig,
+    shred_after: bool,
+    pb: &ProgressBar,
+) -> anyhow::Result<PathBuf> {
+    let mut output = path.as_os_str().to_owned();
+    output.push(".crypt");
+    let output = PathBuf::from(output);
+    cryptfile::pipeline::encrypt(path, &output, config, Some(pb))?;
+    if shred_after {
+        cryptfile::pipeline::verify_encrypted(path, &output, config)?;
+        secure_delete(path)?;
+    }
+    Ok(output)
 }
 
 fn do_shred(path: &Path, use_crypto: bool, pb: &ProgressBar) -> anyhow::Result<String> {
@@ -233,6 +225,7 @@ fn do_decrypt(
             let file_pb = ProgressBar::hidden();
             cryptfile::pipeline::decrypt::decrypt(fp, &output, &config, Some(&file_pb))?;
             if shred_after {
+                fsync_tree(&output)?;
                 secure_delete(fp)?;
             }
             pb.inc(1);
@@ -257,6 +250,7 @@ fn do_decrypt(
         };
         cryptfile::pipeline::decrypt::decrypt(path, &output, &config, Some(pb))?;
         if shred_after {
+            fsync_tree(&output)?;
             secure_delete(path)?;
         }
 

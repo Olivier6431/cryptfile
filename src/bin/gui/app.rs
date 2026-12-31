@@ -44,6 +44,9 @@ pub(super) struct App {
     pub(super) gen_symbols: bool,
     pub(super) generated_password: Option<String>,
 
+    /// Fenêtre de confirmation affichée avant une suppression.
+    pub(super) confirming: bool,
+
     // Worker en cours + dernier résultat
     pub(super) worker: Option<Worker>,
     pub(super) status: Option<Result<String, String>>,
@@ -65,6 +68,7 @@ impl Default for App {
             gen_len: 20,
             gen_symbols: true,
             generated_password: None,
+            confirming: false,
             worker: None,
             status: None,
         }
@@ -119,6 +123,9 @@ impl App {
                 };
                 self.file = Some(path.to_path_buf());
                 self.status = None;
+                // Ces choix ne valent que pour le fichier précédent.
+                self.confirming = false;
+                self.shred_after = false;
                 // zeroize() écrase le contenu avant de vider (contrairement
                 // à clear(), qui laisse les bytes dans le buffer).
                 self.password.zeroize();
@@ -146,6 +153,8 @@ impl App {
                 }
             });
         });
+
+        self.ui_confirmation(ctx);
     }
 }
 
@@ -186,11 +195,14 @@ mod tests {
             app.password = "secret".into();
             app.password_confirm = "secret".into();
             app.generated_password = Some("secret".into());
+            app.shred_after = true;
+            app.confirming = true;
             show_frame(&mut app, Some(name));
             assert_eq!(app.action == Action::Encrypt, is_encrypt);
             assert_eq!(app.file.as_deref(), Some(Path::new(name)));
             assert!(app.password.is_empty() && app.password_confirm.is_empty());
             assert!(app.generated_password.is_none());
+            assert!(!app.shred_after && !app.confirming);
         }
     }
 

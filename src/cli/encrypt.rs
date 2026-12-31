@@ -7,6 +7,7 @@ use cryptfile::crypto::kdf::KdfParams;
 use cryptfile::format::header::Flags;
 use cryptfile::pipeline::encrypt::EncryptConfig;
 use cryptfile::pipeline::output::ensure_available;
+use cryptfile::pipeline::{ensure_keyfiles_outside, verify_encrypted};
 use cryptfile::util::progress;
 
 use super::args::EncryptArgs;
@@ -27,6 +28,10 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             "ℹ  Mode déniable : pensez à donner un nom neutre au fichier de sortie — \
              l'extension .crypt trahirait sa nature."
         );
+    }
+
+    if args.shred {
+        ensure_keyfiles_outside(&args.input, &args.keyfiles)?;
     }
 
     let mut flags = Flags::empty();
@@ -100,6 +105,7 @@ pub fn run(args: EncryptArgs) -> Result<()> {
             cryptfile::pipeline::encrypt::encrypt(path, &output, &config, Some(&pb))?;
             pb.finish_with_message(format!("✓ {label}.crypt"));
             if args.shred {
+                verify_encrypted(path, &output, &config)?;
                 cryptfile::util::secure_delete(path)?;
             }
         }
@@ -141,6 +147,8 @@ pub fn run(args: EncryptArgs) -> Result<()> {
         pb.finish_with_message(format!("✓ Dossier chiffré → {}", output.display()));
 
         if args.shred {
+            println!("Vérification avant suppression…");
+            verify_encrypted(&args.input, &output, &config)?;
             shred_dir(&args.input)?;
         }
     } else {
@@ -170,6 +178,8 @@ pub fn run(args: EncryptArgs) -> Result<()> {
         cryptfile::pipeline::encrypt::encrypt(&args.input, &output, &config, Some(&pb))?;
         pb.finish_with_message(format!("✓ Chiffré → {}", output.display()));
         if args.shred {
+            println!("Vérification avant suppression…");
+            verify_encrypted(&args.input, &output, &config)?;
             cryptfile::util::secure_delete(&args.input)?;
         }
     }

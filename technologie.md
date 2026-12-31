@@ -105,6 +105,16 @@ Les sorties sont écrites sous un nom temporaire, puis renommées une fois
 complètes : un échec ne détruit pas le fichier précédent. Un dossier déchiffré
 est en revanche extrait directement à son emplacement.
 
+### Vérification avant suppression
+
+Avec `--shred` au chiffrement, ou l'option équivalente de l'interface, le fichier
+chiffré est relu, déchiffré en mémoire et comparé à la source par une empreinte
+BLAKE3. Pour un dossier, un fichier absent de l'archive bloque aussi la
+suppression, tout comme un keyfile placé dans la source.
+
+Cela ajoute un calcul Argon2id et une lecture complète. La relecture peut venir du
+cache du système : un défaut physique du disque peut échapper au contrôle.
+
 ## Interfaces et outils
 
 | Crate | Rôle |
@@ -144,7 +154,7 @@ src/
 ├── bin/gui/      interface graphique
 ├── crypto/       chiffrement, clés, keyfiles, enveloppe déniable
 ├── format/       en-tête et Reed-Solomon
-├── pipeline/     chiffrement, déchiffrement, archivage, fichiers de sortie
+├── pipeline/     chiffrement, déchiffrement, archivage, vérification, sorties
 └── util/         progression et suppression de fichiers
 ```
 

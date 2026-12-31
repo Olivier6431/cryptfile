@@ -87,10 +87,13 @@ Sans `SORTIE`, le résultat est `<ENTRÉE>.crypt`.
 | `--comment <TEXTE>` | Ajoute un commentaire, **lisible par tous** hors mode `--deniable` |
 | `--per-file` | Dossier : chiffre chaque fichier séparément |
 | `-f`, `--force` | Remplace la sortie si elle existe déjà |
-| `-s`, `--shred` | Supprime la source après un chiffrement réussi |
+| `-s`, `--shred` | Supprime la source, après avoir vérifié que le fichier chiffré la restitue |
 | `--argon2-memory <KIO>` | Mémoire Argon2id, en Kio |
 | `--argon2-iter <N>` | Nombre de passes Argon2id |
 | `-p`, `--password <MDP>` | Déconseillé : visible dans l'historique et les processus |
+
+Avec `--shred`, l'original est conservé si la vérification échoue. Elle rallonge
+l'opération et ne remplace pas une sauvegarde.
 
 Exemples :
 
@@ -164,7 +167,7 @@ Différences avec la ligne de commande :
   restent visibles.
 - Les keyfiles, `--pad`, `--deniable` et les commentaires ne sont pas proposés.
 - Une sortie existante est toujours refusée : déplacez-la d'abord.
-- « Supprimer définitivement » agit **sans confirmation**.
+- Toute suppression demande une confirmation.
 
 ## Sécurité
 

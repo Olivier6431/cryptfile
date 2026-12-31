@@ -1,6 +1,5 @@
 //! Déchiffrement du flux par blocs et vérification du MAC global.
 
-use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 
 use anyhow::{Context, Result};
@@ -11,9 +10,9 @@ use crate::crypto::{cipher, kdf};
 use crate::format::ecc;
 use crate::format::header::{Flags, Header};
 
-pub(super) fn decrypt_chunks<R: Read>(
+pub(in crate::pipeline) fn decrypt_chunks<R: Read>(
     reader: &mut R,
-    output: File,
+    output: impl Write,
     chunks_total_bytes: u64,
     header: &Header,
     subkeys: &kdf::SubKeys,

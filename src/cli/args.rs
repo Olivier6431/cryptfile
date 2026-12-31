@@ -85,7 +85,7 @@ pub struct EncryptArgs {
     #[arg(long, short = 'f')]
     pub force: bool,
 
-    /// Supprimer le fichier source après chiffrement réussi
+    /// Supprimer la source, après avoir vérifié que le fichier chiffré la restitue
     #[arg(long, short = 's')]
     pub shred: bool,
 

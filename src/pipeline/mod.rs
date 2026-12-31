@@ -2,6 +2,8 @@ pub mod archive;
 pub mod decrypt;
 pub mod encrypt;
 pub mod output;
+pub mod verify;
 
 pub use decrypt::{DecryptConfig, decrypt};
 pub use encrypt::{EncryptConfig, encrypt, encrypt_dir};
+pub use verify::{ensure_keyfiles_outside, verify_encrypted};

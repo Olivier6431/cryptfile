@@ -24,3 +24,20 @@ pub fn fsync_path(path: &Path) -> std::io::Result<()> {
         Err(e) => Err(e),
     }
 }
+
+/// Synchronise `path` sur le disque, ou tous les fichiers qu'il contient.
+///
+/// À appeler avant de supprimer le fichier chiffré d'où `path` est issu.
+pub fn fsync_tree(path: &Path) -> std::io::Result<()> {
+    for entry in walkdir::WalkDir::new(path) {
+        let entry = entry?;
+        if entry.file_type().is_file() {
+            match fsync_path(entry.path()) {
+                // Fichier en lecture seule : Windows refuse de le synchroniser.
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {}
+                other => other?,
+            }
+        }
+    }
+    Ok(())
+}

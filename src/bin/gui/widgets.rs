@@ -184,7 +184,7 @@ impl App {
                 .add_enabled(ok, egui::Button::new(egui::RichText::new(label).size(15.0)))
                 .clicked()
             {
-                self.launch_worker();
+                self.request_launch();
             }
         }
 

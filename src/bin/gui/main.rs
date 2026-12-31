@@ -4,6 +4,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod app;
+mod confirm;
 mod generator;
 mod widgets;
 mod worker;

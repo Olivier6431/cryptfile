@@ -5,7 +5,7 @@ use zeroize::Zeroizing;
 
 use cryptfile::pipeline::decrypt::DecryptConfig;
 use cryptfile::pipeline::output::ensure_available;
-use cryptfile::util::progress;
+use cryptfile::util::{fsync_tree, progress};
 
 use super::args::DecryptArgs;
 use super::password::read_password_simple;
@@ -52,6 +52,7 @@ pub fn run(args: DecryptArgs) -> Result<()> {
             ));
 
             if args.shred {
+                fsync_tree(&output)?;
                 shred_single(path)?;
             }
         }
@@ -85,6 +86,7 @@ pub fn run(args: DecryptArgs) -> Result<()> {
         pb.finish_with_message(format!("✓ Déchiffré → {}", output.display()));
 
         if args.shred {
+            fsync_tree(&output)?;
             shred_single(&args.input)?;
         }
     }
