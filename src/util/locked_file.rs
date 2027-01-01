@@ -7,9 +7,9 @@
 //! Non couverts : un fichier déjà projeté en mémoire par un autre programme, un
 //! pilote, et un disque réseau (voir `pipeline::verify`).
 //!
-//! ## Linux et macOS
+//! ## Linux
 //!
-//! Ces systèmes n'ont pas de verrou obligatoire : un autre programme peut toujours
+//! Ce système n'a pas de verrou obligatoire : un autre programme peut toujours
 //! écrire dans le fichier. Seul le remplacement de son nom est détecté.
 
 use std::fs::{self, File, OpenOptions, Permissions};

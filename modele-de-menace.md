@@ -92,7 +92,7 @@ piégé, mais n'écrit rien : le contenu en clair ne passe que par la mémoire.
 Un fichier peut changer entre son contrôle et sa destruction. Cela arrive sans
 attaquant : un document enregistré, une synchronisation, un antivirus.
 
-| Événement | Windows | Linux et macOS |
+| Événement | Windows | Linux |
 |---|---|---|
 | Fichier modifié ou remplacé après sa lecture | Bloqué par le verrou | Suppression désactivée |
 | Fichier ajouté au dossier | Gardé, avec son dossier | Suppression désactivée |
@@ -119,10 +119,10 @@ instant : sous Linux, une modification simultanée est perdue avec elle.
 | Risque | Raison ou suite prévue |
 |---|---|
 | Aucun audit indépendant | Nécessaire avant de protéger des données sensibles |
-| Restes en clair après un arrêt brutal | Un fichier est effacé par le système, sauf sous macOS et sur FAT ou exFAT. Un dossier en cours d'extraction reste : cryptfile le signale plus tard, sans y toucher. Sous Windows, une coupure de courant peut aussi laisser un fichier |
+| Restes en clair après un arrêt brutal | Un fichier est effacé par le système, sauf sur FAT ou exFAT. Un dossier en cours d'extraction reste : cryptfile le signale plus tard, sans y toucher. Sous Windows, une coupure de courant peut aussi laisser un fichier |
 | Résultat perdu après une coupure de courant, malgré la synchronisation | Le disque peut mentir sur son cache, et Windows ne documente pas de garantie sur les noms des fichiers. Voir [protection-des-fichiers.md](protection-des-fichiers.md#durabilité-dune-sortie) |
 | Contenu en clair dans le fichier d'échange, la veille prolongée ou un rapport de plantage | Seules les clés sont verrouillées en mémoire. Le chiffrement du disque y répond |
-| Un reste en clair après une publication dans un état inconnu | Il est gardé, car il est peut-être le seul résultat. Son emplacement est affiché, et sous Linux et macOS il reste privé |
+| Un reste en clair après une publication dans un état inconnu | Il est gardé, car il est peut-être le seul résultat. Son emplacement est affiché, et sous Linux il reste privé |
 | Un programme du même utilisateur peut lire un dossier en cours d'extraction | Il peut déjà lire le résultat final |
 | Fermeture de session ou arrêt de Windows pendant une opération | Traités comme un arrêt brutal : la fenêtre n'a pas toujours le temps d'attendre |
 | Autre programme qui remplit le disque entre deux contrôles | L'écriture échoue et la sortie est effacée, mais le disque peut être plein un instant |

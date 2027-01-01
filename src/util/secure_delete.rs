@@ -20,14 +20,14 @@
 //! | Scénario | Pourquoi l'écrasement ne suffit pas |
 //! |----------|-------------------------------------|
 //! | **SSD / NVMe** avec *wear leveling* | Le contrôleur écrit dans un nouveau bloc physique ; l'ancien reste intact dans la zone de sur-provisionnement |
-//! | **Systèmes de fichiers journalisés** (NTFS, ext4, APFS) | Le journal conserve une copie des blocs *avant* l'écrasement |
-//! | **Filesystems copy-on-write** (btrfs, ZFS, APFS) | L'écrasement en place est impossible par conception |
+//! | **Systèmes de fichiers journalisés** (NTFS, ext4) | Le journal conserve une copie des blocs *avant* l'écrasement |
+//! | **Filesystems copy-on-write** (btrfs, ZFS) | L'écrasement en place est impossible par conception |
 //! | **Snapshots / VSS / LVM / cloud** | Les snapshots préservent les blocs hors de portée |
 //! | **Disques en réseau (NAS, SMB, NFS)** | Le serveur distant peut journaliser ou snapshoter |
 //!
 //! ## La vraie solution
 //!
-//! - **Chiffrement du disque entier dès le départ** (BitLocker, LUKS, FileVault) :
+//! - **Chiffrement du disque entier dès le départ** (BitLocker, LUKS) :
 //!   les blocs récupérés ne contiennent que du ciphertext sans la clé de volume.
 //! - **`ATA Secure Erase` / `NVMe Sanitize`** : commandes hardware qui effacent
 //!   la table de mapping interne du contrôleur — seule vraie méthode sur SSD.

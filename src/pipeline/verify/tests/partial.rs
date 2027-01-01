@@ -1,7 +1,7 @@
 //! Suppression arrêtée en chemin : le bilan doit être exact.
 //!
-//! Ces tests appellent la suppression elle-même, sans le refus propre à Linux et à
-//! macOS : ses contrôles doivent aussi tenir là où aucun verrou n'aide.
+//! Ces tests appellent la suppression elle-même, sans le refus propre à
+//! Linux : ses contrôles doivent aussi tenir là où aucun verrou n'aide.
 
 use super::*;
 use crate::pipeline::decrypt::decrypt;

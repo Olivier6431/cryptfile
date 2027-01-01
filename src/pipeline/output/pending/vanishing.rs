@@ -5,7 +5,7 @@
 //! - **Linux** : ouvert avec `O_TMPFILE`. Il n'a aucun nom.
 //!
 //! Publier le fichier lui donne un nom définitif par un lien physique. Un système de
-//! fichiers sans liens physiques (FAT, exFAT) et macOS gardent un fichier ordinaire.
+//! fichiers sans liens physiques (FAT, exFAT) garde un fichier ordinaire.
 //! Sous Windows, une coupure de courant peut quand même laisser le nom temporaire.
 
 use std::fs::{self, File};

@@ -23,14 +23,14 @@ Une sortie porte un nom temporaire, `.cryptfile-` suivi de 16 caractères et de 
 jusqu'à ce qu'elle soit complète et synchronisée (`src/pipeline/output/pending.rs`).
 La synchronisation est décrite [plus bas](#durabilité-dune-sortie).
 
-- **Accès** : sous Linux et macOS, seul l'utilisateur peut la lire jusqu'à sa publication.
+- **Accès** : sous Linux, seul l'utilisateur peut la lire jusqu'à sa publication.
   Les droits habituels reviennent juste après : un reste n'est donc jamais lisible par les
   autres. Sous Windows, aucun autre programme ne peut
   ouvrir le fichier en cours ; ses droits sont ceux du dossier. Dans un dossier en cours
   d'extraction, les fichiers déjà écrits ne sont pas verrouillés.
 - **Arrêt brutal** : un fichier disparaît avec le programme. Windows le supprime à la
   fermeture (`FILE_FLAG_DELETE_ON_CLOSE`), et sous Linux il n'a aucun nom (`O_TMPFILE`).
-  cryptfile essaie d'abord cette méthode sur un fichier vide. macOS, FAT, exFAT et les
+  cryptfile essaie d'abord cette méthode sur un fichier vide. FAT, exFAT et les
   **dossiers** n'en profitent pas.
 - **Abandon** : après une erreur ou une annulation, un contenu en clair est écrasé une
   fois avec des données aléatoires, puis supprimé. Cela peut prendre autant de temps que
@@ -90,7 +90,6 @@ changent pas. Seuls les fichiers écrits par l'opération sont concernés.
 | Système | Contenu des fichiers | Noms et dossiers |
 |---|---|---|
 | Linux | `fsync` | `fsync` sur chaque dossier, comme le demande son manuel |
-| macOS (non testé) | `F_FULLFSYNC` | Même appel. Un refus donne un avertissement |
 | Windows | `FlushFileBuffers` | Même appel, accepté par NTFS. Microsoft ne documente pas de garantie pour un dossier |
 
 Sous Windows, un succès signifie donc que le contenu est synchronisé et que le système a
@@ -124,7 +123,7 @@ allocateur.
 - l'effacement physique : un SSD ou un système de fichiers moderne peut garder
   l'ancien contenu malgré l'écrasement.
 
-Le chiffrement du disque (BitLocker, LUKS, FileVault) répond à ces cas quand
+Le chiffrement du disque (BitLocker, LUKS) répond à ces cas quand
 l'ordinateur est éteint.
 
 ## Espace disque
@@ -174,7 +173,7 @@ passe par ce même fichier ouvert. Le système ne retire un fichier que par son 
 fois le verrou rendu : le fichier vidé est donc renommé au hasard, et son identité
 (lue par `winapi-util`, sans `unsafe` ici) recontrôlée juste avant.
 
-**Sous Linux et macOS**, il n'y a pas de verrou obligatoire. La suppression
+**Sous Linux**, il n'y a pas de verrou obligatoire. La suppression
 automatique y est désactivée, comme sur un disque réseau (voir
 [modele-de-menace.md](modele-de-menace.md)).
 

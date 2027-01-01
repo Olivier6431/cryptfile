@@ -4,7 +4,6 @@
 //! dossier. Les garanties dépendent du système :
 //!
 //! - **Linux** : `fsync` sur les fichiers, puis sur chaque dossier.
-//! - **macOS** : `F_FULLFSYNC`, que certains systèmes de fichiers refusent.
 //! - **Windows** : `FlushFileBuffers`. Son effet sur un fichier est documenté. Il est
 //!   accepté pour un dossier, mais Microsoft ne documente pas de garantie sur les noms.
 

@@ -1,2 +1,2 @@
 # Noms propres : ce ne sont pas des identifiants à mettre entre accents graves.
-doc-valid-idents = ["..", "XChaCha20", "BitLocker", "FileVault", "NVMe", "DoD"]
+doc-valid-idents = ["..", "XChaCha20", "BitLocker", "NVMe", "DoD"]

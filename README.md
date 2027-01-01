@@ -37,6 +37,8 @@ Logiciel graphique de chiffrement de fichiers et de dossiers par mot de passe,
 
 ## Installation
 
+cryptfile fonctionne sous **Windows et Linux**. macOS n'est pas pris en charge.
+
 Prérequis : [Rust](https://rustup.rs) 1.95 ou plus récent.
 
 ```sh
@@ -128,8 +130,8 @@ Au chiffrement, elles sont dans **Options avancées**. Aucune n'est nécessaire.
   cryptfile liste ce qui est supprimé et ce qui est gardé.
 - L'option est refusée sur un disque réseau, pour un lien et pour un dossier qui en
   contient.
-- Elle n'existe pas sous Linux ni macOS, qui ne savent pas empêcher un autre
-  programme d'écrire. Vérifiez le résultat, puis utilisez **Supprimer**.
+- Elle n'existe pas sous Linux, qui ne sait pas empêcher un autre programme
+  d'écrire. Vérifiez le résultat, puis utilisez **Supprimer**.
 
 Toute suppression demande une confirmation et ne remplace pas une sauvegarde.
 
@@ -221,7 +223,7 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
 - Utilisez un mot de passe long et unique, conservé dans un gestionnaire.
 - Rangez les fichiers-clés ailleurs que les fichiers chiffrés, avec une sauvegarde.
 - Utilisez **Vérifier** avant de supprimer un original.
-- Activez le chiffrement du disque (BitLocker, LUKS, FileVault).
+- Activez le chiffrement du disque (BitLocker, LUKS).
 
 ## Limites connues
 
@@ -244,8 +246,8 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
   partie. Avec la suppression automatique, l'autre version est déjà vérifiée.
 - **Arrêt brutal** : si cryptfile est arrêté de force pendant le déchiffrement d'un
   dossier, un élément `.cryptfile-….tmp` en clair peut rester. cryptfile le signale
-  ensuite, sans l'effacer. Un simple fichier disparaît avec le programme, sauf sous macOS,
-  sur une clé USB en FAT ou exFAT, ou après une coupure de courant.
+  ensuite, sans l'effacer. Un simple fichier disparaît avec le programme, sauf sur une
+  clé USB en FAT ou exFAT, ou après une coupure de courant.
 - **Coupure de courant** : un résultat annoncé comme réussi a été enregistré selon ce que
   le système permet. Aucun programme ne peut garantir le comportement du disque.
 - **Déchiffrement en deux lectures** : le fichier est entièrement vérifié, puis
@@ -266,7 +268,7 @@ cargo audit                  # failles connues dans les dépendances
 `cargo audit` s'installe avec `cargo install --locked cargo-audit`.
 
 GitHub lance ces contrôles à chaque envoi, sous Windows et Linux, et vérifie les
-dépendances chaque lundi (`.github/workflows/`). macOS n'est pas testé.
+dépendances chaque lundi (`.github/workflows/`).
 
 ## Licence
 

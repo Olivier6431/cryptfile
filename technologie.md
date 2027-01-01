@@ -262,7 +262,7 @@ contrôles dans `cargo test`.
 exemple le contrôle du MAC global dans une copie du projet. Une cible qui ne trouve
 rien peut simplement mal tester.
 
-Non couverts : les liens symboliques sous Linux et macOS, les fichiers de plusieurs
+Non couverts : les liens symboliques sous Linux, les fichiers de plusieurs
 blocs et l'enveloppe du déni plausible, trop lente à tester ainsi (1 Gio par essai). Pour
 celle-ci, `src/pipeline/decrypt/tests/deniable.rs` abîme, coupe et allonge des fichiers dans
 `cargo test`, avec une enveloppe allégée.
