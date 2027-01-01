@@ -85,8 +85,8 @@ ni modifier. Dans un dossier, chaque fichier `.crypt` est contrôlé. Le bilan e
   chiffrez-le à nouveau sur un autre support.
 - **Illisible** : trop abîmé, ou modifié. Utilisez une sauvegarde.
 - **Vérification impossible** : mauvais mot de passe, fichier inaccessible, modifié pendant
-  la lecture ou créé par une autre version de cryptfile, par exemple. Cela ne dit pas s'il
-  est abîmé.
+  la lecture ou créé dans un format plus récent, par exemple. Cela ne dit pas s'il est
+  abîmé.
 
 C'est utile de temps en temps pour vos sauvegardes, mais ne les remplace pas.
 
@@ -107,7 +107,7 @@ Au chiffrement, elles sont dans **Options avancées**. Aucune n'est nécessaire.
 |---|---|
 | Un résultat par fichier | Dossier : les noms et l'arborescence restent visibles |
 | Réduire la taille | Compression gzip |
-| Résister aux petits dégâts | Reed-Solomon : répare de petites corruptions (environ +6 %) |
+| Résister aux petits dégâts | Reed-Solomon : répare de petites corruptions (environ +6 %), mais bien plus lent |
 | Protection maximale | Mode paranoïaque : double chiffrement et Argon2id renforcé |
 | Cacher la taille exacte | Arrondit la taille du fichier |
 | Rendre méconnaissable | Déni plausible : semblable à des octets aléatoires |
@@ -184,8 +184,9 @@ porter l'extension `.dec` : remettez celle d'origine.
 
 ## Sécurité
 
-Les algorithmes, leurs réglages et le format de fichier sont décrits dans
-[technologie.md](technologie.md), la protection de vos fichiers contre les pertes dans
+Les algorithmes et leurs réglages sont décrits dans [technologie.md](technologie.md), les
+versions du format dans [format.md](format.md), les garanties de **Vérifier** dans
+[verification.md](verification.md), la protection de vos fichiers contre les pertes dans
 [protection-des-fichiers.md](protection-des-fichiers.md), et les attaques prises en
 compte dans [modele-de-menace.md](modele-de-menace.md).
 

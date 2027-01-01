@@ -176,17 +176,8 @@ décrits dans [protection-des-fichiers.md](protection-des-fichiers.md).
 
 ### Vérification seule
 
-`check_integrity` (`src/pipeline/decrypt/check.rs`) partage le code du déchiffrement :
-authentification de tout le fichier, puis seconde lecture qui déchiffre, décompresse et
-parcourt l'archive en mémoire. « Intact » couvre :
-- l'en-tête et tous les blocs, authentifiés deux fois (MAC global) ;
-- le déchiffrement de chaque bloc et son tag AEAD ;
-- la décompression jusqu'au bout, somme de contrôle gzip comprise ;
-- la structure de l'archive, élément par élément, jusqu'à la fin des données.
-
-Le remplissage (Padmé), et les noms ou liens refusés à l'extraction, ne sont pas couverts.
-Seule une erreur du contenu donne « illisible ». Une erreur du système, une version inconnue,
-un fichier modifié entre-temps, un mot de passe refusé ou une annulation n'y suffisent pas.
+**Vérifier** partage le code du déchiffrement, sans rien écrire. Ses garanties, ses limites
+et sa durée sont dans [verification.md](verification.md).
 
 ### Publication
 
@@ -212,24 +203,9 @@ n'est pas publiée. Les garanties de chaque système, et leurs limites, sont dan
 
 ## Format de fichier
 
-Version 2, entiers en little-endian :
-
-```text
-En-tête   identifiant, version, options, commentaire, réglages Argon2id,
-          sels, nonces, hachages de vérification, somme de contrôle
-Blocs     [longueur][données chiffrées]   répété pour chaque Mio
-Tag       32 octets, BLAKE3 avec clé
-Padding   présent uniquement si la taille est masquée
-```
-
-L'en-tête est toujours protégé par Reed-Solomon, les blocs seulement avec
-l'option. Avec le déni plausible, l'ensemble est chiffré une seconde fois et
-précédé d'un sel et d'un nonce, soit 56 octets.
-
-`decrypt` retourne le nombre de blocs réparés, que l'interface signale. Un fichier
-déjà abîmé juste après son chiffrement bloque la suppression de l'original.
-
-Le détail des champs est dans `src/format/header.rs`.
+Le contenu d'un fichier `.crypt`, la version du format et les enveloppes du déni plausible
+sont décrits dans [format.md](format.md). La version du format (2) est indépendante de celle
+du logiciel (0.1.0).
 
 ## Organisation du code
 

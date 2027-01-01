@@ -80,6 +80,8 @@ piégé, mais n'écrit rien : le contenu en clair ne passe que par la mémoire.
   Quand les deux sont possibles (déni plausible), le message le dit.
 - Une panne de lecture, un format inconnu ou un fichier modifié pendant le contrôle n'est
   pas présenté comme un fichier illisible.
+- Le système peut écrire de lui-même, par exemple la date de dernier accès. Voir
+  [verification.md](verification.md#écritures-sur-le-disque).
 - Les messages d'erreur ne citent ni le contenu, ni les noms de fichiers d'une archive.
 
 ## Perte de données pendant une suppression automatique
@@ -127,5 +129,5 @@ instant : sous Linux, une modification simultanée est perdue avec elle.
 | Annuler n'arrête pas un calcul Argon2id en cours | La crate `argon2` ne le permet pas. Le calcul reste borné, mais peut être long pour un fichier très coûteux accepté |
 | Linux peut arrêter le programme si la mémoire manque vraiment | Le système accepte la demande avant de manquer de mémoire. La sortie n'est pas encore créée à ce moment |
 | L'utilisateur peut baisser les réglages Argon2id | Choix explicite, jamais fait par défaut |
-| Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 31 décembre 2026 |
+| Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zvariant_derive`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 31 décembre 2026 |
 | Fuzzing partiel | Le déni plausible, les fichiers de plusieurs blocs et les liens symboliques hors Windows ne sont pas couverts (voir `technologie.md`) |

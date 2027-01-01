@@ -3,8 +3,10 @@
 ## Documents
 
 - @README.md : usage et limites connues.
-- `technologie.md` : algorithmes, format, organisation du code. À lire avant de
-  toucher à `src/crypto`, `src/format` ou `src/pipeline`.
+- `technologie.md` : algorithmes, organisation du code. À lire avant de toucher à
+  `src/crypto`, `src/format` ou `src/pipeline`.
+- `format.md` : contenu et versions des fichiers `.crypt`.
+- `verification.md` : garanties, limites et durée de **Vérifier**.
 - `modele-de-menace.md` : attaques prises en compte. À relire et mettre à jour avant
   toute modification cryptographique.
 - Mets à jour le document concerné dans le même changement que le code.
