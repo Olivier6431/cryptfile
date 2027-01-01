@@ -10,6 +10,7 @@ use crate::heavy::Heavy;
 use crate::options::Options;
 use crate::selection::Selection;
 use crate::widgets::name;
+use crate::window::{fit_once, follow_focus};
 use crate::worker::{Outcome, Worker};
 
 #[derive(Default, PartialEq, Clone, Copy)]
@@ -41,6 +42,9 @@ impl Report {
     }
 }
 
+/// Hauteur du bouton principal et de ses textes, avant de l'avoir mesurée.
+const FOOTER: f32 = 90.0;
+
 #[derive(Default)]
 pub(super) struct App {
     /// Fichiers et dossiers à traiter.
@@ -71,6 +75,8 @@ pub(super) struct App {
     /// Restes possibles d'une opération interrompue, près des éléments choisis.
     pub(super) interrupted: Vec<PathBuf>,
     pub(super) report: Option<Report>,
+    /// Bilan pas encore affiché : la page remonte pour le montrer.
+    pub(super) new_report: bool,
 }
 
 impl eframe::App for App {
@@ -87,6 +93,7 @@ impl eframe::App for App {
 impl App {
     fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = &ui.ctx().clone();
+        fit_once(ctx);
 
         // Fichiers et dossiers glissés-déposés. À ne pas déplacer dans `logic` :
         // fenêtre cachée, les anciens événements y seraient relus en boucle.
@@ -98,21 +105,49 @@ impl App {
             self.select(dropped);
         }
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.add_space(10.0);
-                ui.heading("🔐  cryptfile");
-                ui.separator();
-                ui.add_space(10.0);
-                match self.report.clone() {
-                    Some(report) if report.is_success() => self.ui_done(ui, &report),
-                    _ if self.selection.is_empty() => self.ui_start(ui),
-                    report => self.ui_form(ui, &report.unwrap_or_default()),
-                }
-            });
-        });
+        egui::CentralPanel::default().show(ui, |ui| self.ui_page(ui));
 
         self.ui_confirmation(ctx);
+    }
+
+    /// Page qui défile. Sous le formulaire, le bouton principal reste toujours visible.
+    fn ui_page(&mut self, ui: &mut egui::Ui) {
+        let id = egui::Id::unique("hauteur du bouton principal");
+        // Connue depuis l'image précédente. Le bouton est dessiné après le formulaire,
+        // pour que la touche Tab suive l'ordre de lecture.
+        let known = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or(FOOTER);
+        let reserved = if self.has_form() { known } else { 0.0 };
+        let mut page =
+            egui::ScrollArea::vertical().max_height((ui.available_height() - reserved).max(0.0));
+        if std::mem::take(&mut self.new_report) {
+            page = page.vertical_scroll_offset(0.0);
+        }
+        page.show(ui, |ui| {
+            ui.add_space(10.0);
+            ui.heading("🔐  cryptfile");
+            ui.separator();
+            ui.add_space(10.0);
+            match self.report.clone() {
+                Some(report) if report.is_success() => self.ui_done(ui, &report),
+                _ if self.selection.is_empty() => self.ui_start(ui),
+                report => self.ui_form(ui, &report.unwrap_or_default()),
+            }
+            follow_focus(ui);
+        });
+        // « Recommencer » a pu vider le formulaire.
+        if reserved > 0.0 && self.has_form() {
+            let height = ui.scope(|ui| self.ui_footer(ui)).response.rect.height();
+            let height = height + ui.spacing().item_spacing.y;
+            if (height - known).abs() > 0.5 {
+                ui.data_mut(|data| data.insert_temp(id, height));
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    fn has_form(&self) -> bool {
+        let finished = self.report.as_ref().is_some_and(Report::is_success);
+        !finished && !self.selection.is_empty()
     }
 
     /// Ajoute des éléments à traiter.
@@ -189,6 +224,7 @@ impl App {
         self.heavy.keep_only(&self.selection);
         self.interrupted = self.selection.interrupted_outputs();
         self.report = Some(report);
+        self.new_report = true;
     }
 }
 

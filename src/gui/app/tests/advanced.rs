@@ -1,52 +1,14 @@
 //! « Options avancées » : ouverture par un outil d'accessibilité et avertissements.
 
-use egui::accesskit::{Action as Request, ActionRequest, Node, NodeId, TreeId};
+use egui::accesskit::{Action as Request, ActionRequest, TreeId};
 
+use super::screen::Screen;
 use super::*;
 
 const SECTION: &str = "Options avancées";
 const INSIDE: &str = "Rendre méconnaissable";
 
-/// Fenêtre suivie par un outil d'accessibilité, comme un lecteur d'écran.
-struct Screen {
-    ctx: egui::Context,
-    nodes: Vec<(NodeId, Node)>,
-    seconds: f64,
-}
-
 impl Screen {
-    fn new(app: &mut App) -> Self {
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        let mut screen = Self {
-            ctx,
-            nodes: Vec::new(),
-            seconds: 0.0,
-        };
-        screen.show(app, Vec::new());
-        screen
-    }
-
-    fn show(&mut self, app: &mut App, events: Vec<egui::Event>) {
-        // Une seconde par image : les animations sont finies.
-        self.seconds += 1.0;
-        let input = egui::RawInput {
-            time: Some(self.seconds),
-            events,
-            ..Default::default()
-        };
-        let mut output = self.ctx.run_ui(input, |ui| app.show(ui));
-        let update = output.platform_output.accesskit_update.take();
-        self.nodes = update.unwrap().nodes;
-        output.drop_without_applying_deltas();
-    }
-
-    fn find(&self, text: &str) -> Option<&(NodeId, Node)> {
-        let is = |shown: Option<&str>| shown.is_some_and(|s| s.contains(text));
-        let mut nodes = self.nodes.iter();
-        nodes.find(|(_, node)| is(node.label()) || is(node.value()))
-    }
-
     /// Envoie une demande à la section, puis affiche l'image suivante.
     fn request(&mut self, app: &mut App, action: Request) {
         let (target_node, _) = *self.find(SECTION).unwrap();

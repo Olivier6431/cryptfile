@@ -16,6 +16,7 @@ mod report;
 mod section;
 mod selection;
 mod widgets;
+mod window;
 mod worker;
 
 use std::alloc::System;
@@ -32,7 +33,8 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("cryptfile")
-            .with_inner_size([460.0, 720.0]),
+            .with_inner_size(window::SIZE)
+            .with_min_inner_size(window::MIN_SIZE),
         ..Default::default()
     };
     eframe::run_native(

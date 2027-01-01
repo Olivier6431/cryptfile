@@ -122,6 +122,7 @@ impl App {
     fn ui_advanced(&mut self, ui: &mut egui::Ui) {
         let has_dir = self.selection.has_dir();
         let options = &mut self.options;
+        let before = options.size_clue(has_dir);
 
         if has_dir {
             let label = "Dossier : un résultat par fichier, au lieu d'un seul";
@@ -161,7 +162,11 @@ impl App {
             options.per_file = false;
         }
         if let Some(clue) = options.size_clue(has_dir) {
-            warning(ui, clue);
+            let shown = ui.colored_label(ui.visuals().warn_fg_color, clue);
+            if before != Some(clue) {
+                // Il vient d'apparaître, peut-être sous le bord de la page.
+                shown.scroll_to_me(None);
+            }
         }
         if options.deniable {
             hint(

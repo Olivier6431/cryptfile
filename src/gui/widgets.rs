@@ -41,8 +41,11 @@ impl App {
 
         // Rien n'est modifiable pendant une opération.
         ui.add_enabled_ui(self.worker.is_none(), |ui| self.ui_choices(ui));
-        ui.add_space(12.0);
+    }
 
+    /// Bouton principal ou avancement, toujours visibles sous le formulaire.
+    pub(super) fn ui_footer(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(12.0);
         if let Some(worker) = &self.worker {
             ui.label(if self.closing {
                 "Arrêt en cours : la fenêtre se fermera ensuite."

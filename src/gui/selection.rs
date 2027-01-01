@@ -11,6 +11,7 @@ use cryptfile::pipeline::output::{interrupted_outputs, is_encrypted};
 
 use crate::app::App;
 use crate::widgets::{drop_zone, name};
+use crate::window::follow_focus;
 
 pub(super) struct Source {
     pub(super) path: PathBuf,
@@ -188,6 +189,7 @@ impl App {
                             .on_hover_text(source.path.display().to_string());
                     });
                 }
+                follow_focus(ui);
             });
         if let Some(i) = removed {
             self.selection.remove(i);
