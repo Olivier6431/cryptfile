@@ -6,6 +6,7 @@ use zeroize::Zeroizing;
 
 use crate::app::App;
 use crate::options::warning;
+use crate::section::section;
 
 /// Réglages du générateur, et dernier mot de passe proposé.
 pub(super) struct Generator {
@@ -26,46 +27,42 @@ impl Default for Generator {
 
 impl App {
     pub(super) fn ui_generator(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new("🎲  Proposer un mot de passe solide")
-            .default_open(false)
-            .show(ui, |ui| {
-                ui.add_space(4.0);
+        section(ui, "🎲  Proposer un mot de passe solide", |ui| {
+            ui.add_space(4.0);
 
-                // Longueur
-                ui.horizontal(|ui| {
-                    ui.label("Longueur :");
-                    ui.add(
-                        egui::Slider::new(&mut self.generator.len, 12..=99).suffix(" caractères"),
-                    );
-                });
-
-                // Options du charset
-                ui.checkbox(
-                    &mut self.generator.symbols,
-                    "Inclure des symboles  (!@#$%^&*…)",
-                );
-
-                // Indicateur de force
-                let entropy = password_entropy(self.generator.len, self.generator.symbols);
-                let (strength_label, strength_color) = strength_label(entropy);
-                ui.horizontal(|ui| {
-                    ui.label(format!("Entropie : ~{entropy:.0} bits"));
-                    ui.colored_label(strength_color, strength_label);
-                });
-
-                ui.add_space(4.0);
-
-                // Bouton générer
-                if ui.button("🎲  Générer").clicked() {
-                    let pwd = generate_password(self.generator.len, self.generator.symbols);
-                    self.password.clone_from(&pwd);
-                    self.password_confirm.clone_from(&pwd);
-                    self.show_password = true;
-                    self.generator.password = Some(pwd);
-                }
-
-                self.ui_generated(ui);
+            // Longueur
+            ui.horizontal(|ui| {
+                ui.label("Longueur :");
+                ui.add(egui::Slider::new(&mut self.generator.len, 12..=99).suffix(" caractères"));
             });
+
+            // Options du charset
+            ui.checkbox(
+                &mut self.generator.symbols,
+                "Inclure des symboles  (!@#$%^&*…)",
+            );
+
+            // Indicateur de force
+            let entropy = password_entropy(self.generator.len, self.generator.symbols);
+            let (strength_label, strength_color) = strength_label(entropy);
+            ui.horizontal(|ui| {
+                ui.label(format!("Entropie : ~{entropy:.0} bits"));
+                ui.colored_label(strength_color, strength_label);
+            });
+
+            ui.add_space(4.0);
+
+            // Bouton générer
+            if ui.button("🎲  Générer").clicked() {
+                let pwd = generate_password(self.generator.len, self.generator.symbols);
+                self.password.clone_from(&pwd);
+                self.password_confirm.clone_from(&pwd);
+                self.show_password = true;
+                self.generator.password = Some(pwd);
+            }
+
+            self.ui_generated(ui);
+        });
     }
 
     /// Mot de passe généré, avec un bouton pour le copier.

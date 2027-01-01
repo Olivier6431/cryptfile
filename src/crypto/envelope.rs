@@ -9,9 +9,8 @@
 //! SALT (32 bytes, aléatoire) || NONCE (24 bytes, aléatoire) || XChaCha20(fichier normal)
 //! ```
 //!
-//! Aucun magic, aucune structure : la sortie est **indiscernable d'un flux
-//! d'octets aléatoires**. Sans le mot de passe, impossible de prouver qu'il
-//! s'agit d'un fichier cryptfile.
+//! Aucun magic ni structure visible dans les octets. La **taille**, elle, n'est pas
+//! cachée, et certains réglages la rendent reconnaissable : voir `deni-plausible.md`.
 //!
 //! ## Choix de conception
 //!

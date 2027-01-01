@@ -37,8 +37,10 @@ nombre. **La résistance réelle dépend donc surtout du mot de passe.**
   fichiers en clair.
 - **Accès à la mémoire, au fichier de veille prolongée ou aux registres** pendant
   une opération.
-- **Contrainte exercée sur l'utilisateur** : le déni plausible rend le fichier semblable
-  à des octets aléatoires, mais ne fournit pas de faux contenu à révéler.
+- **Contrainte exercée sur l'utilisateur** : le déni plausible retire tout indice du contenu
+  du fichier, mais ne fournit pas de faux contenu à révéler.
+- **Soupçon sur un fichier en déni plausible** : sa présence, sa taille, son nom et les traces
+  du système peuvent le trahir. Voir [deni-plausible.md](deni-plausible.md).
 - **Récupération d'anciennes données sur un SSD** : seul le chiffrement du disque
   y répond.
 - **Remplacement par un ancien fichier valide** : cryptfile ne sait pas qu'il
@@ -49,8 +51,9 @@ nombre. **La résistance réelle dépend donc surtout du mot de passe.**
 
 Sans déni plausible, chacun peut lire dans l'en-tête l'usage de cryptfile, les
 options, les réglages Argon2id et le commentaire. La taille du contenu est visible
-à peu de chose près, sauf si elle est masquée. Avec la compression, la taille révèle aussi à
-quel point le contenu se compresse.
+à peu de chose près, sauf si elle est masquée, ce que le déni plausible ne permet pas.
+Dans ce mode, certains réglages donnent même une taille qui peut trahir cryptfile. Avec
+la compression, la taille révèle aussi à quel point le contenu se compresse.
 
 ## Comportement en cas d'erreur
 
@@ -130,4 +133,5 @@ instant : sous Linux, une modification simultanée est perdue avec elle.
 | Linux peut arrêter le programme si la mémoire manque vraiment | Le système accepte la demande avant de manquer de mémoire. La sortie n'est pas encore créée à ce moment |
 | L'utilisateur peut baisser les réglages Argon2id | Choix explicite, jamais fait par défaut |
 | Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zvariant_derive`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 31 décembre 2026 |
+| Taille reconnaissable en déni plausible, avec Reed-Solomon ou un dossier non compressé | Le format 2 ne permet pas de l'éviter. L'interface prévient. Le format 3 proposé attend une validation externe (voir [deni-plausible.md](deni-plausible.md)) |
 | Fuzzing partiel | Le déni plausible, les fichiers de plusieurs blocs et les liens symboliques hors Windows ne sont pas couverts (voir `technologie.md`) |

@@ -13,6 +13,7 @@ mod keyfiles;
 mod options;
 mod password;
 mod report;
+mod section;
 mod selection;
 mod widgets;
 mod worker;

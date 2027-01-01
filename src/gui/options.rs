@@ -7,6 +7,7 @@ use eframe::egui;
 use cryptfile::pipeline::CAN_DELETE_VERIFIED;
 
 use crate::app::{Action, App};
+use crate::section::section;
 
 // Chaque booléen est une case à cocher, indépendante des autres.
 #[allow(clippy::struct_excessive_bools)]
@@ -24,6 +25,27 @@ pub(super) struct Options {
     pub(super) keyfile_ordered: bool,
 }
 
+impl Options {
+    /// Réglage qui, avec le déni plausible, donne au résultat une taille reconnaissable.
+    ///
+    /// Le format 2 ne permet pas de l'éviter : voir `deni-plausible.md`.
+    pub(super) fn size_clue(&self, has_dir: bool) -> Option<&'static str> {
+        if !self.deniable {
+            return None;
+        }
+        if self.reed_solomon {
+            return Some(
+                "⚠  Avec « Résister aux petits dégâts », la taille du résultat peut trahir \
+                 cryptfile. Décochez cette option si la discrétion compte plus.",
+            );
+        }
+        (has_dir && !self.compress).then_some(
+            "⚠  La taille d'un dossier chiffré peut trahir cryptfile. Pour l'éviter, \
+             cochez « Réduire la taille ».",
+        )
+    }
+}
+
 /// Couleurs du thème : lisibles en clair comme en sombre.
 pub(super) fn warning(ui: &mut egui::Ui, text: &str) {
     ui.colored_label(ui.visuals().warn_fg_color, text);
@@ -37,7 +59,7 @@ impl App {
     pub(super) fn ui_options(&mut self, ui: &mut egui::Ui) {
         match self.action {
             Action::Encrypt => {
-                ui.collapsing("Options avancées", |ui| {
+                section(ui, "Options avancées", |ui| {
                     self.ui_advanced(ui);
                     ui.add_space(6.0);
                     ui.strong("Fichier-clé");
@@ -84,7 +106,9 @@ impl App {
             self.ui_keyfiles(ui);
         } else if self.selection.has_unknown() {
             // Dossier ou déni plausible : impossible de le savoir.
-            ui.collapsing("J'ai utilisé un fichier-clé", |ui| self.ui_keyfiles(ui));
+            section(ui, "J'ai utilisé un fichier-clé", |ui| {
+                self.ui_keyfiles(ui)
+            });
         }
     }
 
@@ -127,13 +151,17 @@ impl App {
         let deniable = ui
             .checkbox(&mut options.deniable, "Rendre méconnaissable")
             .on_hover_text(
-                "Déni plausible : le résultat ressemble à des octets aléatoires. Plus \
-                 lent, et utilise 1 Gio de mémoire.",
+                "Déni plausible : rien dans le contenu du résultat n'indique cryptfile. Sa \
+                 présence peut quand même intriguer. Plus lent, et utilise 1 Gio de \
+                 mémoire.",
             );
         if deniable.changed() && options.deniable {
             // Incompatibles : la fin du fichier ou les noms le trahiraient.
             options.pad = false;
             options.per_file = false;
+        }
+        if let Some(clue) = options.size_clue(has_dir) {
+            warning(ui, clue);
         }
         if options.deniable {
             hint(

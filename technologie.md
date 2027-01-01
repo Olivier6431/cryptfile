@@ -129,6 +129,9 @@ manque pour l'actuelle (1 Gio), l'ancienne (256 Mio) est quand même essayée. S
 s'ouvre pas non plus, l'erreur parle de la mémoire, pas du mot de passe : le format
 actuel n'a pas pu être essayé. Aucun réglage n'est réduit.
 
+L'enveloppe cache les octets, pas la taille. Les réglages qui la rendent reconnaissable, et
+ce qu'il faudrait pour la cacher, sont dans [deni-plausible.md](deni-plausible.md).
+
 ## Protection des secrets en mémoire
 
 | Crate | Rôle |
@@ -260,7 +263,9 @@ exemple le contrôle du MAC global dans une copie du projet. Une cible qui ne tr
 rien peut simplement mal tester.
 
 Non couverts : les liens symboliques sous Linux et macOS, les fichiers de plusieurs
-blocs et l'enveloppe du déni plausible, trop lente à tester ainsi (1 Gio par essai).
+blocs et l'enveloppe du déni plausible, trop lente à tester ainsi (1 Gio par essai). Pour
+celle-ci, `src/pipeline/decrypt/tests/deniable.rs` abîme, coupe et allonge des fichiers dans
+`cargo test`, avec une enveloppe allégée.
 
 ## Et le post-quantique ?
 

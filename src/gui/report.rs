@@ -6,6 +6,7 @@ use eframe::egui;
 
 use crate::app::{Action, App, Report};
 use crate::options::{hint, warning};
+use crate::section::section;
 
 const SUCCESS: egui::Color32 = egui::Color32::from_rgb(40, 150, 70);
 const ERROR: egui::Color32 = egui::Color32::from_rgb(215, 60, 60);
@@ -108,7 +109,8 @@ pub(super) fn ui_interrupted(ui: &mut egui::Ui, paths: &[PathBuf]) {
     if paths.is_empty() {
         return;
     }
-    ui.collapsing(
+    section(
+        ui,
         "⚠  Une opération a peut-être été interrompue ici",
         |ui| {
             ui.label(

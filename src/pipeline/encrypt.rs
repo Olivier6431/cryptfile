@@ -160,8 +160,8 @@ fn check_request(output: &Path, config: &EncryptConfig) -> Result<()> {
         .validate()
         .context("Paramètres KDF invalides")?;
     if config.deniable {
-        // Le padding s'appuie sur un trailer en clair en fin de fichier, ce qui
-        // trahirait l'enveloppe censée ressembler à des octets aléatoires.
+        // Le format 2 ajoute le padding hors de l'enveloppe, avec un trailer en clair,
+        // et Padmé donne des tailles reconnaissables : il trahirait l'enveloppe.
         anyhow::ensure!(
             !config.flags.contains(Flags::PADDED),
             "Le masquage de la taille et le déni plausible sont incompatibles"

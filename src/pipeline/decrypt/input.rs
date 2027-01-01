@@ -91,9 +91,13 @@ impl Read for Input {
 pub(in crate::pipeline) fn has_magic(file: &mut File) -> Result<bool> {
     let mut prefix = [0u8; MAGIC.len()];
     file.rewind().context("Retour au début du fichier")?;
-    file.read_exact(&mut prefix).context("Fichier trop court")?;
+    let read = file.read_exact(&mut prefix);
     file.rewind().context("Retour au début du fichier")?;
-    Ok(prefix == MAGIC)
+    match read {
+        Ok(()) => Ok(prefix == MAGIC),
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false), // Trop court.
+        Err(e) => Err(e).context("Lecture du début du fichier"),
+    }
 }
 
 /// Options inscrites dans l'en-tête de `path`, sans mot de passe.

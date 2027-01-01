@@ -30,7 +30,8 @@ Logiciel graphique de chiffrement de fichiers et de dossiers par mot de passe,
   l'arborescence.
 - **Reed-Solomon** : répare de petites corruptions du fichier chiffré.
 - **Compression** gzip et **masquage de la taille** (Padmé).
-- **Déni plausible** : sortie sans en-tête reconnaissable.
+- **Déni plausible** : rien dans le contenu de la sortie n'indique cryptfile, avec des
+  [limites importantes](deni-plausible.md).
 - **Vérification** : contrôle un fichier chiffré sans rien écrire.
 - **Suppression** des fichiers avec écrasement préalable.
 
@@ -110,7 +111,7 @@ Au chiffrement, elles sont dans **Options avancées**. Aucune n'est nécessaire.
 | Résister aux petits dégâts | Reed-Solomon : répare de petites corruptions (environ +6 %), mais bien plus lent |
 | Protection maximale | Mode paranoïaque : double chiffrement et Argon2id renforcé |
 | Cacher la taille exacte | Arrondit la taille du fichier |
-| Rendre méconnaissable | Déni plausible : semblable à des octets aléatoires |
+| Rendre méconnaissable | Déni plausible : le contenu ressemble à des octets aléatoires |
 | Fichier-clé | Fichier exigé en plus du mot de passe |
 
 ### Supprimer automatiquement (Windows seulement)
@@ -182,6 +183,15 @@ rien ne le distingue, choisissez vous-même **Déchiffrer** pour le rouvrir, et
 indiquez le fichier-clé s'il y en a un. Si vous l'avez renommé, le résultat peut
 porter l'extension `.dec` : remettez celle d'origine.
 
+Pour rester discret :
+
+- n'ajoutez pas « Résister aux petits dégâts » : la taille du fichier peut le trahir ;
+- pour un dossier, cochez aussi « Réduire la taille », pour la même raison.
+
+cryptfile vous prévient dans ces deux cas. Ce mode ne protège pas si l'on vous force à
+donner le mot de passe, et un fichier incompréhensible peut intriguer. Lisez
+[deni-plausible.md](deni-plausible.md) avant de compter dessus.
+
 ## Sécurité
 
 Les algorithmes et leurs réglages sont décrits dans [technologie.md](technologie.md), les
@@ -218,6 +228,8 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
 - **Anciens fichiers en déni plausible** : ceux créés avant la correction de
   l'enveloppe s'ouvrent toujours, mais un attaquant peut y tester des mots de passe
   sans le fichier-clé et à moindre coût. Déchiffrez-les puis chiffrez-les à nouveau.
+- **Le déni plausible ne cache pas la taille** : elle indique celle du contenu et, avec
+  certains réglages, peut trahir cryptfile. Voir [deni-plausible.md](deni-plausible.md).
 - **Le déni plausible est lent** : il utilise toujours 1 Gio de mémoire. Avec moins, seuls
   les anciens fichiers de ce type s'ouvrent (256 Mio).
 - **Le déni plausible est fragile** : si les 56 premiers octets sont abîmés, le

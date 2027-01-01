@@ -7,6 +7,8 @@
   `src/crypto`, `src/format` ou `src/pipeline`.
 - `format.md` : contenu et versions des fichiers `.crypt`.
 - `verification.md` : garanties, limites et durée de **Vérifier**.
+- `deni-plausible.md` : ce que « Rendre méconnaissable » cache ou non, et le format 3
+  proposé. Ne l'implémente pas avant la validation externe qui y est décrite.
 - `modele-de-menace.md` : attaques prises en compte. À relire et mettre à jour avant
   toute modification cryptographique.
 - Mets à jour le document concerné dans le même changement que le code.

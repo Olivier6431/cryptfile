@@ -50,6 +50,9 @@ Rien n'indique l'enveloppe utilisée, ni même qu'il y en a une. cryptfile essai
 l'actuelle, puis l'ancienne. Pour la même raison, un mauvais mot de passe, un fichier
 quelconque et un début abîmé donnent le même message.
 
+Un format 3, qui cacherait aussi la taille, est proposé mais pas réalisé : voir
+[deni-plausible.md](deni-plausible.md#proposition--cacher-aussi-la-taille-non-réalisée).
+
 ## Contenu du format 2
 
 Entiers en little-endian :

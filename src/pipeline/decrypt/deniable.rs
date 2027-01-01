@@ -20,7 +20,7 @@ pub(super) fn open(
 ) -> Result<Box<XChaCha20>> {
     anyhow::ensure!(
         input_size > to_u64(OVERHEAD + ecc::ENCODED_BYTES),
-        "Pas un fichier cryptfile (magic absent) et trop court pour une enveloppe déniable"
+        "Ce n'est pas un fichier cryptfile, ou il est incomplet : il est trop court"
     );
     let mut salt = [0u8; SALT_LEN];
     let mut nonce = [0u8; NONCE_LEN];
@@ -44,9 +44,10 @@ pub(super) fn open(
         &first,
         is_header,
     )?
+    // Impossible d'être plus précis : rien ne distingue ces trois causes.
     .context(
-        "Ni un fichier cryptfile en clair, ni une enveloppe déniable \
-                 déchiffrable avec ce mot de passe et ces keyfiles",
+        "Mot de passe ou fichier-clé incorrect. Sinon, ce fichier ne vient pas de \
+         cryptfile, ou son début est abîmé",
     )
 }
 
