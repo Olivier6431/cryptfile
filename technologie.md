@@ -245,6 +245,10 @@ GitHub utilise une version fixe de Rust, 1.101.0 (`.github/workflows/ci.yml`). L
 pour compiler est 1.95, imposé par `egui`. Les licences des dépendances ne sont pas
 contrôlées automatiquement.
 
+Les versions portables et l'installeur (Inno Setup) sont décrits dans
+[distribution.md](distribution.md). Sous Windows, `.cargo/config.toml` intègre la
+bibliothèque de Visual C++ au programme, pour qu'il s'ouvre sur tous les PC.
+
 ### Fuzzing
 
 `fuzz/` est un projet séparé, qui cherche des entrées faisant échouer ces règles :

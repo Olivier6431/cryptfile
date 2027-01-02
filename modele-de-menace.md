@@ -134,4 +134,5 @@ instant : sous Linux, une modification simultanée est perdue avec elle.
 | L'utilisateur peut baisser les réglages Argon2id | Choix explicite, jamais fait par défaut |
 | Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zvariant_derive`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 1er janvier 2027 |
 | Taille reconnaissable en déni plausible, avec Reed-Solomon ou un dossier non compressé | Le format 2 ne permet pas de l'éviter. L'interface prévient. Le format 3 proposé attend une validation externe (voir [deni-plausible.md](deni-plausible.md)) |
+| Programme remplacé par une copie piégée, sur une clé USB par exemple | Les paquets ne sont pas signés. Une empreinte SHA-256 n'aide que si elle vient d'une autre source (voir [distribution.md](distribution.md#limites)) |
 | Fuzzing partiel | Le déni plausible, les fichiers de plusieurs blocs et les liens symboliques hors Windows ne sont pas couverts (voir `technologie.md`) |

@@ -1,0 +1,4 @@
+# Intègre la bibliothèque de Visual C++ au programme. Sinon, il ne s'ouvre pas sur un
+# Windows où elle n'est pas installée (vérifié par tests/portable.rs).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

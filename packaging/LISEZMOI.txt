@@ -1,0 +1,29 @@
+CRYPTFILE {version}
+===================
+
+cryptfile chiffre vos fichiers et vos dossiers avec un mot de passe.
+
+Ouvrir le programme
+-------------------
+- Windows : double-cliquez sur cryptfile.exe (Windows 10 ou 11, 64 bits).
+- Linux   : lancez ./cryptfile (64 bits, avec un bureau graphique). S'il ne s'ouvre
+  pas sous X11, installez libxkbcommon-x11-0 (nom du paquet sous Debian et Ubuntu).
+
+La version portable ne demande aucune installation. Vous pouvez la garder sur une
+clé USB. cryptfile n'enregistre aucun réglage sur l'ordinateur, mais Windows ou
+Linux peuvent garder la trace des fichiers ouverts et des programmes lancés.
+
+Avant de commencer
+------------------
+- Mot de passe ou fichier-clé perdu = données perdues.
+- Gardez toujours une sauvegarde de vos fichiers importants.
+- Ce logiciel est en développement. Aucun expert indépendant ne l'a contrôlé.
+
+Licence et code source
+----------------------
+Logiciel libre, sous licence GPL version 3 ou ultérieure, sans aucune garantie
+(LICENCE.txt). Les licences des bibliothèques sont dans LICENCES-TIERCES.txt.
+
+Mode d'emploi : https://github.com/Olivier6431/cryptfile
+Code source de cette version :
+{source}
