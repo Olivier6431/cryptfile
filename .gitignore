@@ -1,2 +1,6 @@
 /target
 /.idea/
+
+# Réglages personnels de Claude Code : ils peuvent contenir des secrets.
+.claude/settings.local.json
+CLAUDE.local.md
