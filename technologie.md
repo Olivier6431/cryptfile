@@ -204,6 +204,9 @@ n'est pas publiée. Les garanties de chaque système, et leurs limites, sont dan
 | `bitflags` | Options stockées dans l'en-tête |
 | `tempfile` | Fichiers jetables pour les tests |
 
+La taille de la fenêtre, son placement à l'écran et le défilement au clavier sont dans
+`src/gui/window.rs`. Le bouton principal est dessiné hors de la zone qui défile.
+
 ## Format de fichier
 
 Le contenu d'un fichier `.crypt`, la version du format et les enveloppes du déni plausible
@@ -231,11 +234,16 @@ les auteurs des algorithmes. Chaque fichier indique sa source.
 
 | Outil | Rôle |
 |---|---|
+| `cargo fmt` | Mise en forme du code |
 | `cargo test` | Tests automatiques, dont les vecteurs officiels |
 | `cargo fuzz` | Fichiers piégés générés automatiquement (voir ci-dessous) |
 | `cargo clippy` | Erreurs courantes et style |
 | `cargo audit` | Failles connues dans les dépendances |
-| `cargo deny` | Failles, sources et licences des dépendances |
+| `cargo deny` | À la main : `cargo deny check advisories sources` (failles et sources) |
+
+GitHub utilise une version fixe de Rust, 1.101.0 (`.github/workflows/ci.yml`). Le minimum
+pour compiler est 1.95, imposé par `egui`. Les licences des dépendances ne sont pas
+contrôlées automatiquement.
 
 ### Fuzzing
 

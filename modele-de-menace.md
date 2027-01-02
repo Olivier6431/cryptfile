@@ -132,6 +132,6 @@ instant : sous Linux, une modification simultanée est perdue avec elle.
 | Annuler n'arrête pas un calcul Argon2id en cours | La crate `argon2` ne le permet pas. Le calcul reste borné, mais peut être long pour un fichier très coûteux accepté |
 | Linux peut arrêter le programme si la mémoire manque vraiment | Le système accepte la demande avant de manquer de mémoire. La sortie n'est pas encore créée à ce moment |
 | L'utilisateur peut baisser les réglages Argon2id | Choix explicite, jamais fait par défaut |
-| Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zvariant_derive`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 31 décembre 2026 |
+| Dépendances Linux de l'interface sans mainteneur (`zvariant`, `zvariant_derive`, `zbus_names`) | Imposées par `eframe`, sans faille connue au 1er janvier 2027 |
 | Taille reconnaissable en déni plausible, avec Reed-Solomon ou un dossier non compressé | Le format 2 ne permet pas de l'éviter. L'interface prévient. Le format 3 proposé attend une validation externe (voir [deni-plausible.md](deni-plausible.md)) |
 | Fuzzing partiel | Le déni plausible, les fichiers de plusieurs blocs et les liens symboliques hors Windows ne sont pas couverts (voir `technologie.md`) |

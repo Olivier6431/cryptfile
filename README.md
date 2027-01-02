@@ -55,6 +55,9 @@ Windows). Pour le compiler et l'ouvrir directement : `cargo run --release`.
 2. Saisissez le mot de passe. cryptfile peut en proposer un.
 3. Vérifiez le nom du résultat, affiché au-dessus du bouton, puis cliquez.
 
+Le bouton principal reste en bas de la fenêtre, même avec les options avancées ouvertes.
+Les boutons et les options sont aussi accessibles au clavier, avec la touche Tab.
+
 | Action | Résultat, à côté de l'original |
 |---|---|
 | Chiffrer `rapport.pdf` | `rapport.pdf.crypt` |
@@ -141,6 +144,9 @@ Toute suppression demande une confirmation et ne remplace pas une sauvegarde.
 une clé USB par exemple. **Faites-en une copie** : sans lui, le fichier chiffré est
 irrécupérable, même avec le mot de passe. Vous pouvez aussi choisir un fichier
 existant, s'il ne change jamais.
+
+Avec plusieurs fichiers-clés, l'ordre ne compte pas, sauf si vous cochez **Exiger le même
+ordre au déchiffrement**. Notez alors cet ordre : sans lui, le fichier ne s'ouvre plus.
 
 Au déchiffrement, cryptfile vous le demande s'il est nécessaire.
 
@@ -260,15 +266,17 @@ Vous avez trouvé une faille ? Signalez-la en privé, comme indiqué dans
 L'organisation du code est décrite dans [technologie.md](technologie.md).
 
 ```sh
-cargo test                   # tests
-cargo clippy --all-targets   # analyse du code
-cargo audit                  # failles connues dans les dépendances
+cargo fmt --check                                          # mise en forme
+cargo clippy --all-targets --all-features -- -D warnings   # analyse du code
+cargo test                                                 # tests
+cargo audit                                                # failles des dépendances
 ```
 
 `cargo audit` s'installe avec `cargo install --locked cargo-audit`.
 
-GitHub lance ces contrôles à chaque envoi, sous Windows et Linux, et vérifie les
-dépendances chaque lundi (`.github/workflows/`).
+À chaque envoi, GitHub lance Clippy et les tests sous Windows et Linux, et contrôle la mise
+en forme. `cargo audit` est lancé chaque lundi et quand les dépendances changent
+(`.github/workflows/`).
 
 ## Licence
 
