@@ -1,4 +1,4 @@
-# cryptfile - Autorité exclusive du propriétaire sur CLAUDE.md
+# cryptfile — Autorité exclusive du propriétaire sur CLAUDE.md
 
 **Seul le propriétaire du projet peut demander explicitement la modification de
 `CLAUDE.md` ou de ses protections. Cette règle s'applique aussi à elle-même.**
@@ -28,22 +28,38 @@
   compare-le à l'état final. Signale tout écart inexpliqué. Ne l'annule pas, ne
   présume pas de son origine et ne publie aucun paramètre confidentiel.
 
-## Mission et documents
+## Projet et documentation
 
-- Protège les fichiers de l'utilisateur par un chiffrement solide par mot de passe.
-- Conserve une interface exclusivement graphique. N'ajoute pas de ligne de commande
-  sans demande explicite. Renforce l'existant avant d'ajouter des fonctionnalités.
-- Chaque algorithme supplémentaire doit répondre à un besoin démontré.
-- Consulte @README.md pour l'usage et les limites connues.
-- Lis `technologie.md` avant de modifier `src/crypto`, `src/format` ou `src/pipeline`.
-- Consulte `format.md` pour les versions et le contenu des fichiers `.crypt`,
-  `verification.md` pour les garanties, limites et durées de **Vérifier**, et
-  `protection-des-fichiers.md` pour le cycle de vie des fichiers.
-- Consulte `deni-plausible.md` pour les limites de « Rendre méconnaissable ».
-  N'implémente pas le format 3 avant la validation externe prévue par ce document.
-- Relis et mets à jour `modele-de-menace.md` avant toute modification cryptographique.
-- Mets à jour la documentation concernée dans le même changement que le code.
-  Pour toute mise à jour nécessaire de `CLAUDE.md`, applique la règle prioritaire.
+- cryptfile 0.1.0, en développement, chiffre des fichiers et dossiers par mot de passe.
+  Format `.crypt` v2, GPL-3.0-or-later, Windows et Linux. Rust 2024, version minimale 1.95.
+- Interface exclusivement graphique (eframe/egui). Aucune ligne de commande sans demande
+  explicite. Renforce l'existant en priorité. Tout nouvel algorithme exige un besoin démontré.
+- Consulte @README.md pour l'usage et les limites. Lis `technologie.md` avant toute
+  modification de `src/crypto`, `src/format` ou `src/pipeline`.
+- Consulte `format.md` pour la structure et les versions, `verification.md` pour les
+  garanties, limites et durées de **Vérifier**, `protection-des-fichiers.md` pour les sorties.
+- Lis `deni-plausible.md` avant de modifier « Rendre méconnaissable ». Le format 3
+  reste une proposition. Attends la validation externe prévue avant de l'implémenter.
+- Relis et actualise `modele-de-menace.md` avant tout changement cryptographique.
+- Mets à jour la documentation avec le code, sous réserve de la règle sur `CLAUDE.md`.
+
+## Chiffrement et vérification du format 2
+
+- Argon2id dérive une clé maîtresse du mot de passe. Si un fichier-clé est requis, cryptfile
+  prend en compte son empreinte SHA3-256. HKDF-SHA3-256 dérive ensuite une clé par usage.
+- Par défaut, Argon2id utilise 256 Mio, 4 passes et un parallélisme de 4.
+  XChaCha20-Poly1305 chiffre le contenu avec une clé de 256 bits.
+- « Protection maximale » utilise 1 Gio, 8 passes et un parallélisme de 8 pour Argon2id.
+  AES-256-GCM chiffre le contenu, puis XChaCha20-Poly1305 chiffre le résultat.
+- Les données sont authentifiées par blocs de 1 Mio. Le MAC global utilise BLAKE3
+  avec une clé pour authentifier l'en-tête et les données.
+- Un dossier peut être regroupé dans une archive tar. La compression gzip est facultative.
+  Reed-Solomon peut corriger des dégâts limités dans les blocs protégés.
+- Padmé masque la taille exacte par arrondi. « Rendre méconnaissable » ajoute une enveloppe
+  XChaCha20. Cette option ne cache pas la taille et ne garantit aucun déni sous contrainte.
+- **Vérifier** déchiffre en mémoire, sans modifier la source ni créer de sortie en clair.
+  Distingue « Intact », « Abîmé, mais réparable », « Illisible » et « Vérification impossible ».
+  « Intact » ne garantit ni l'intégrité du remplissage ni la disponibilité future du fichier.
 
 ## Code et tests
 
@@ -51,11 +67,10 @@
 - Limite chaque fichier à 300 lignes, documentation et tests compris. Cette limite
   exclut uniquement `Cargo.lock`, les fichiers générés automatiquement et `LICENSE`
   lorsque celui-ci reproduit intégralement un texte officiel de licence.
-- Vérifie la longueur de chaque fichier concerné. Si la limite pose problème, découpe
-  par responsabilité dans un changement distinct, sans modifier le comportement.
-  Évite les découpages arbitraires tels que `part1.rs`.
-- Ne compacte jamais le code et ne retire ni tests ni commentaires utiles pour tenir
-  la limite. Si le fichier protégé exige un changement, demande mon accord.
+- Vérifie la longueur de chaque fichier concerné. Au besoin, découpe par responsabilité
+  dans un changement distinct, sans altérer le comportement. Évite les divisions arbitraires
+  comme `part1.rs`. Pour tenir la limite, ne compacte jamais le code et ne retire ni tests
+  ni commentaires utiles. La règle d'autorisation de `CLAUDE.md` reste prioritaire.
 - Suis les Rust API Guidelines et le Rust Style Guide. Documente les API publiques.
   Évite les allocations et clonages inutiles.
 - Interdiction absolue de `unwrap()` sur des données lues, tests compris.
@@ -69,28 +84,27 @@
 
 ## Sécurité des données
 
-- Fais toujours passer la sécurité avant les performances. Ne réduis aucune
-  exigence de sécurité pour faciliter une optimisation ou une implémentation.
-- Applique la sécurité dès la conception et par défaut, le moindre privilège et
-  la défense en profondeur. Garde les algorithmes remplaçables. La sécurité
-  ne dépend jamais du secret du code (principe de Kerckhoffs).
-- Respecte les standards cryptographiques reconnus, les recommandations
-  institutionnelles applicables et les bonnes pratiques de développement sécurisé.
-- Choisis des bibliothèques reconnues, maintenues et, si possible, auditées.
-  Pas de cryptographie maison ni de primitive obsolète.
-- Utilise toujours un chiffrement authentifié (AEAD). Documente la justification
-  de toute combinaison d'algorithmes. N'affaiblis pas les réglages Argon2id par défaut.
-- Utilise `OsRng` pour l'aléa cryptographique. Protège les clés, sels et nonces
-  pendant tout leur cycle de vie. Respecte les exigences d'unicité de chaque
-  algorithme. Ne réutilise jamais un couple clé/nonce.
-- Utilise `Secret` ou `Zeroizing` pour les secrets. Aucun secret en dur, dans les
-  journaux ou dans les messages d'erreur.
-- Ne journalise aucune donnée sensible, y compris les contenus, les informations
-  confidentielles et les noms ou chemins de fichiers sensibles.
-- Préviens les fuites temporelles et autres canaux auxiliaires. Compare les tags
-  et hachages en temps constant avec `subtle`.
-- Considère tout fichier lu comme non fiable. Vérifie et borne les tailles avant
-  toute allocation correspondante.
+- La sécurité prime sur les performances. Ne réduis jamais une exigence de sécurité
+  pour faciliter une optimisation ou une implémentation.
+- Applique la sécurité dès la conception et par défaut, le moindre privilège et la défense
+  en profondeur. Garde les algorithmes remplaçables. La sécurité ne dépend pas du secret
+  du code (principe de Kerckhoffs).
+- Respecte les normes cryptographiques reconnues, les recommandations institutionnelles
+  applicables et les bonnes pratiques de développement sécurisé.
+- Choisis des bibliothèques reconnues, maintenues et si possible auditées. N'utilise
+  ni cryptographie maison ni primitive obsolète.
+- Utilise toujours un chiffrement authentifié (AEAD). Justifie par écrit chaque combinaison
+  d'algorithmes. Ne réduis pas les paramètres Argon2id, quel que soit le mode.
+- Utilise `OsRng` pour l'aléa cryptographique. Protège clés, sels et nonces pendant tout
+  leur cycle de vie. Respecte les exigences d'unicité de chaque algorithme. Ne réutilise
+  jamais un couple clé/nonce.
+- Protège les secrets avec `Secret` ou `Zeroizing`. Aucun secret en dur ni dans les erreurs.
+  L'interface et le presse-papiers peuvent garder des copies. Ne promets pas un effacement total.
+- Ne journalise aucune donnée sensible, notamment les secrets, les informations confidentielles,
+  les contenus et les noms ou chemins sensibles.
+- Préviens les fuites temporelles et autres canaux auxiliaires. Compare les tags et les
+  hachages en temps constant avec `subtle`.
+- Traite tout fichier lu comme non fiable. Vérifie et borne les tailles avant d'allouer.
 
 ## Échecs, publication et suppression
 
@@ -104,21 +118,17 @@
 - Ne supprime une source que sur demande de l'utilisateur, après publication,
   synchronisation et vérification complètes de la copie conservée et contrôle
   d'identité des fichiers concernés. Respecte les restrictions par plateforme.
-- Si une suppression s'arrête en cours de route, signale précisément le résultat
-  partiel, y compris tout fichier dont l'écrasement a commencé.
+- En cas de suppression partielle, détaille le bilan, y compris tout écrasement entamé.
+  Sur SSD, l'écrasement ne garantit pas l'effacement physique.
 
-## Format et compatibilité
+## Compatibilité et décisions cryptographiques
 
-- Préserve le déchiffrement des fichiers v2. Incrémente la version à chaque
-  changement de format. Pour le déni plausible sans version lisible, conserve
-  aussi la prise en charge de l'ancienne enveloppe.
-- Ne régénère pas les fichiers existants de `tests/fixtures/`. Ajoute un fichier
-  de référence par nouveau format sans modifier les précédents.
-
-## Décisions cryptographiques
-
-Toute décision cryptographique importante doit être traçable, documentée,
-reproductible et vérifiable. Obtiens mon accord sur le choix avant de coder.
+- Préserve le déchiffrement v2 et la lecture de l'ancienne enveloppe sans version visible.
+  Incrémente la version à chaque changement de format.
+- Ajoute un fichier de référence par nouveau format dans `tests/fixtures/`.
+  Ne modifie ni ne régénère aucun fichier de référence existant.
+- Toute décision cryptographique importante doit être traçable, documentée,
+  reproductible et vérifiable. Obtiens mon accord sur le choix avant de coder.
 
 1. Définis le besoin, relis et actualise le modèle de menace.
 2. Consulte les publications utiles et vérifie la version, le statut, les révisions
@@ -132,38 +142,37 @@ reproductible et vérifiable. Obtiens mon accord sur le choix avant de coder.
 ## Références à vérifier selon le sujet
 
 - AES (FIPS 197), AES-GCM (SP 800-38D), ChaCha20-Poly1305 (RFC 8439).
+  La RFC 8439 ne spécifie pas XChaCha20-Poly1305. Pour cette variante et BLAKE3, lis `technologie.md`.
 - Argon2 (RFC 9106), HKDF (RFC 5869), SHA-2 (FIPS 180-4), SHA-3 (FIPS 202).
-- Gestion des clés (série SP 800-57), aléa (série SP 800-90).
-- ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205).
-- [NIST](https://csrc.nist.gov/), [ANSSI](https://cyber.gouv.fr/),
-  [IETF](https://www.rfc-editor.org/), [ENISA](https://www.enisa.europa.eu/),
-  [OWASP](https://owasp.org/), [RustCrypto](https://github.com/RustCrypto)
-  et [RustSec](https://rustsec.org/).
+- Clés (série SP 800-57), aléa (série SP 800-90). Pour les études post-quantiques,
+  ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205).
+- [NIST](https://csrc.nist.gov/), [ANSSI](https://cyber.gouv.fr/), [IETF](https://www.rfc-editor.org/),
+  [ENISA](https://www.enisa.europa.eu/), [OWASP](https://owasp.org/),
+  [RustCrypto](https://github.com/RustCrypto) et [RustSec](https://rustsec.org/).
 - Complète les normes par la recherche [IACR](https://eprint.iacr.org/) et les
   travaux pertinents d'Aumasson, Wong, Bernstein, Pornin, Boneh, Green ou Schneier.
 
 ## Honnêteté et portée des garanties
 
+- **À ce jour, cryptfile n'a fait l'objet d'aucun audit indépendant.**
+  Les tests et les analyses par IA ne valent ni audit indépendant ni certification.
 - N'invente jamais une référence, une norme, une mesure, un résultat de test
   ou un audit. Signale toute incertitude cryptographique sans improviser de solution.
-- N'affirme jamais que le logiciel est « parfaitement sécurisé », « inviolable »
-  ou qu'il offre une garantie absolue équivalente.
-- Ne présente pas le logiciel comme audité ou certifié sans preuve indépendante
-  couvrant la version et le périmètre annoncés. Un audit indépendant est nécessaire
-  avant de protéger des données sensibles.
-- Ne présente pas le projet comme post-quantique sans preuve indépendante,
-  validation appropriée et demande explicite du propriétaire.
+- Bannis les promesses absolues, y compris « parfaitement sécurisé » et « inviolable ».
+- N'affirme un audit ou une certification qu'avec une preuve indépendante couvrant la version
+  et le périmètre annoncés. Un audit indépendant est requis avant tout usage sensible.
+- Ne présente pas cryptfile 0.1.0 comme post-quantique. Toute affirmation future
+  exige une preuve indépendante, une validation appropriée et ma demande explicite.
 - N'attribue aucune résistance aux attaques quantiques à un algorithme ou à une
   technologie sans fondement scientifique reconnu.
 
-## Partage par clé publique, éventuelle évolution
+## Partage par clé publique, hors du périmètre actuel
 
-- Ne commence ce travail que sur demande explicite du propriétaire.
-- Le projet exige une bibliothèque Rust hybride X25519 + ML-KEM-768 ayant fait
-  l'objet d'un audit indépendant et un format stabilisé. Jamais de ML-KEM seul.
-- Vérifie le statut réel des bibliothèques et la portée des audits au moment
-  de la décision. Cite les sources et les versions examinées.
-- Chiffre les clés privées stockées sur disque avec un mot de passe et Argon2id.
+- Fonction absente de cryptfile 0.1.0. Ne la développe que sur ma demande explicite.
+- Pour cette évolution, exige un format stable et un audit indépendant de la bibliothèque
+  Rust hybride X25519 + ML-KEM-768. Jamais de ML-KEM seul. Vérifie le statut, les sources,
+  la version et la portée de l'audit. Cite-les. Cet audit ne vaut pas audit de cryptfile.
+- Chiffre les clés privées sur disque avec une clé dérivée du mot de passe par Argon2id.
   Teste les vecteurs officiels, une mauvaise clé et des données altérées.
 
 ## Vérifications obligatoires avant de terminer
@@ -185,5 +194,6 @@ cargo audit
   Une justification écrite ne transforme jamais un échec en réussite.
 - Seul le propriétaire peut autoriser explicitement une exception précise.
   Consigne sa portée. Ne compte jamais un contrôle dispensé parmi les contrôles réussis.
-- Rapporte les commandes exécutées, la version testée, les résultats et les limites.
+- Rapporte les commandes, la version, les résultats par système, le fuzzing effectué
+  et les limites. Distingue Windows et Linux. `cargo audit` ne vaut pas audit indépendant.
   Compare l'état final de `CLAUDE.md` et de ses protections à leur état initial.
