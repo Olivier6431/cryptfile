@@ -102,7 +102,9 @@ try {
     Get-ChildItem $Dist -File | Where-Object Name -Match '^(cryptfile-|SHA256SUMS)' | Remove-Item
 
     $folder = New-Folder $Windows (Build-Program $Windows 'build' '' 'cryptfile.exe')
-    Compress-Archive $folder (Join-Path $Dist "cryptfile-$Version-windows-x64-portable.zip")
+    # Un seul fichier à télécharger et à ouvrir. Ses licences sont fournies à côté.
+    Copy-Item (Join-Path $folder 'cryptfile.exe') (Join-Path $Dist "cryptfile-$Version-windows-x64-portable.exe")
+    Copy-Item (Join-Path $folder 'LICENCES-TIERCES.txt') (Join-Path $Dist "cryptfile-$Version-windows-x64-licences.txt")
     & $inno /Qp "/DVersion=$Version" "/DSource=$folder" "/O$Dist" (Join-Path $PSScriptRoot 'cryptfile.iss') | Out-Host
 
     if (-not $SkipLinux) {

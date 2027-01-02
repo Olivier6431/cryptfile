@@ -7,13 +7,14 @@ utiliser cryptfile, voir le [README](README.md).
 
 | Fichier, dans `target/dist/` | Contenu |
 |---|---|
-| `cryptfile-…-windows-x64-portable.zip` | Un dossier à décompresser, sans installation |
+| `cryptfile-…-windows-x64-portable.exe` | Le programme seul, à ouvrir directement |
+| `cryptfile-…-windows-x64-licences.txt` | Licences des bibliothèques, à publier avec lui |
 | `cryptfile-…-windows-x64-setup.exe` | Installeur et désinstalleur Windows, en français |
 | `cryptfile-…-linux-x64-portable.tar.gz` | Un dossier à décompresser, sans installation |
 | `SHA256SUMS.txt` | Empreinte de chaque fichier |
 
-Chaque paquet contient aussi un mode d'emploi court, la licence GPL et celles des
-bibliothèques (`LICENCES-TIERCES.txt`). Il n'y a pas d'installeur pour Linux.
+L'installeur et l'archive Linux contiennent aussi un mode d'emploi court, la licence GPL et
+celles des bibliothèques (`LICENCES-TIERCES.txt`). Il n'y a pas d'installeur pour Linux.
 
 ## Prérequis
 
@@ -42,6 +43,14 @@ paquet se présente comme un essai : la GPL demande d'indiquer le code source ex
 
 Il refuse de continuer si le programme Windows a besoin de Visual C++, ou si l'un des
 programmes contient le dossier personnel du développeur, donc son nom d'utilisateur.
+
+## Publication
+
+Une version publiée porte l'étiquette `v` suivie du numéro de `Cargo.toml`, sur le commit
+exact qui a servi à la fabrication, une fois ses contrôles GitHub réussis. Elle fournit le
+programme, ses licences, son empreinte SHA-256 et un lien vers son code source.
+
+Ne remplacez jamais un fichier déjà publié : changez le numéro de version.
 
 ## Choix de l'installeur
 

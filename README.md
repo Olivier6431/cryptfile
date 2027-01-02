@@ -39,13 +39,13 @@ Logiciel graphique de chiffrement de fichiers et de dossiers par mot de passe,
 
 cryptfile fonctionne sous **Windows et Linux**. macOS n'est pas pris en charge.
 
-- **Version portable** (Windows et Linux) : décompressez le dossier, puis ouvrez
-  `cryptfile`. Elle fonctionne aussi depuis une clé USB.
-- **Installeur** (Windows seulement) : il ajoute cryptfile au menu Démarrer. La
-  désinstallation ne touche jamais à vos fichiers.
+**Windows** : téléchargez le fichier `…-windows-x64-portable.exe` dans les
+[versions publiées](https://github.com/Olivier6431/cryptfile/releases), puis double-cliquez
+dessus. Il n'y a rien à installer, et il fonctionne aussi depuis une clé USB. Il n'est pas
+signé : Windows peut donc afficher un avertissement.
 
-Aucun paquet n'est publié pour l'instant : [distribution.md](distribution.md) explique
-comment les fabriquer. Ils ne sont pas signés, donc Windows peut afficher un avertissement.
+La version portable pour Linux et l'installeur pour Windows ne sont pas encore publiés.
+[distribution.md](distribution.md) explique comment les fabriquer.
 
 Pour compiler et ouvrir cryptfile directement, avec [Rust](https://rustup.rs) 1.95 ou plus
 récent : `cargo run --release`.
